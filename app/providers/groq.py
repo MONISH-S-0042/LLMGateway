@@ -35,7 +35,9 @@ class GroqProvider(Provider):
         self._api_key = api_key
         self._base_url = base_url.rstrip("/")
 
-    async def chat_completion(self, request: ChatCompletionRequest, upstream_model: str) -> ChatCompletionResponse:
+    async def chat_completion(
+        self, request: ChatCompletionRequest, upstream_model: str
+    ) -> ChatCompletionResponse:
         payload = request.model_dump(exclude_unset=True)
         payload["model"] = upstream_model
         payload["stream"] = False

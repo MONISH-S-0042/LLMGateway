@@ -1,5 +1,7 @@
 from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
+
 
 class _OpenModel(BaseModel):
     """Base class: keep unknown fields instead of rejecting them."""
@@ -9,9 +11,11 @@ class _OpenModel(BaseModel):
 
 # --- Chat request ---
 
+
 class ChatMessage(_OpenModel):
     role: Literal["system", "user", "assistant", "tool", "developer"]
     content: str | list[dict] | None = None
+
 
 class ChatCompletionRequest(_OpenModel):
     model: str
@@ -28,19 +32,23 @@ class ChatCompletionRequest(_OpenModel):
 
 # --- Chat response ---
 
+
 class Usage(_OpenModel):
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
     total_tokens: int | None = None
 
+
 class ResponseMessage(_OpenModel):
     role: str = "assistant"
     content: str | None = None
+
 
 class Choice(_OpenModel):
     index: int
     message: ResponseMessage
     finish_reason: str | None = None
+
 
 class ChatCompletionResponse(_OpenModel):
     id: str
@@ -53,11 +61,13 @@ class ChatCompletionResponse(_OpenModel):
 
 # --- Errors ---
 
+
 class ErrorBody(BaseModel):
     message: str
     type: str
     param: str | None = None
     code: str | None = None
+
 
 class ErrorResponse(BaseModel):
     error: ErrorBody
@@ -65,11 +75,13 @@ class ErrorResponse(BaseModel):
 
 # --- Models list ---
 
+
 class ModelObject(BaseModel):
     id: str
     object: Literal["model"] = "model"
     created: int = 0
     owned_by: str
+
 
 class ModelList(BaseModel):
     object: Literal["list"] = "list"

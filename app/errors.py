@@ -12,7 +12,9 @@ class GatewayError(Exception):
     error_type = "api_error"
     code: str | None = None
 
-    def __init__(self, message: str, *, param: str | None = None, code: str | None = None):
+    def __init__(
+        self, message: str, *, param: str | None = None, code: str | None = None
+    ):
         super().__init__(message)
         self.message = message
         self.param = param
@@ -56,23 +58,33 @@ def _error_response(
     param: str | None = None,
     code: str | None = None,
 ) -> JSONResponse:
-    body = ErrorResponse(error=ErrorBody(message=message, type=error_type, param=param, code=code))
+    body = ErrorResponse(
+        error=ErrorBody(message=message, type=error_type, param=param, code=code)
+    )
     return JSONResponse(status_code=status_code, content=body.model_dump())
 
 
 async def gateway_error_handler(request: Request, exc: GatewayError) -> JSONResponse:
-    return _error_response(exc.status_code, exc.message, exc.error_type, exc.param, exc.code)
+    return _error_response(
+        exc.status_code, exc.message, exc.error_type, exc.param, exc.code
+    )
 
 
-async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+async def validation_error_handler(
+    request: Request, exc: RequestValidationError
+) -> JSONResponse:
     first = exc.errors()[0]
     location = ".".join(str(part) for part in first["loc"] if part != "body")
     message = f"{location}: {first['msg']}" if location else first["msg"]
-    return _error_response(400, message, "invalid_request_error", param=location or None)
+    return _error_response(
+        400, message, "invalid_request_error", param=location or None
+    )
 
 
 async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
-    return _error_response(500, "Internal server error", "api_error", code="internal_error")
+    return _error_response(
+        500, "Internal server error", "api_error", code="internal_error"
+    )
 
 
 def register_error_handlers(app: FastAPI) -> None:

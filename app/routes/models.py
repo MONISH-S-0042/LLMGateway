@@ -1,7 +1,9 @@
 from fastapi import APIRouter, Request
+
 from app.schemas import ModelList, ModelObject
 
 router = APIRouter()
+
 
 @router.get("/v1/models")
 async def list_models(request: Request) -> ModelList:

@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+
 import httpx
 from fastapi import FastAPI
 
@@ -25,6 +26,7 @@ app = FastAPI(title="LLM Gateway", lifespan=lifespan)
 register_error_handlers(app)
 app.include_router(chat.router)
 app.include_router(models.router)
+
 
 @app.get("/health")
 async def health() -> dict[str, str]:

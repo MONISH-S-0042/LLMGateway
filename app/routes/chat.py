@@ -7,7 +7,9 @@ router = APIRouter()
 
 
 @router.post("/v1/chat/completions")
-async def chat_completions(body: ChatCompletionRequest, request: Request) -> ChatCompletionResponse:
+async def chat_completions(
+    body: ChatCompletionRequest, request: Request
+) -> ChatCompletionResponse:
     if body.stream:
         raise InvalidRequestError("Streaming is not supported yet", param="stream")
 
@@ -17,6 +19,8 @@ async def chat_completions(body: ChatCompletionRequest, request: Request) -> Cha
 
     provider = request.app.state.providers.get(entry.provider)
     if provider is None:
-        raise ModelNotFoundError(f"Model '{body.model}' is not available", param="model")
+        raise ModelNotFoundError(
+            f"Model '{body.model}' is not available", param="model"
+        )
 
     return await provider.chat_completion(body, entry.upstream_model)
