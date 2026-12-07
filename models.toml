@@ -1,0 +1,35 @@
+# models.toml
+# Each [[models]] block is one model the gateway exposes.
+#   id             = the name clients send in the "model" field
+#   provider       = which adapter handles it ("groq" or "gemini")
+#   upstream_model = the exact model id sent to that provider
+
+[[models]]
+id = "groq/gpt-oss-20b"
+provider = "groq"
+upstream_model = "openai/gpt-oss-20b"
+
+[[models]]
+id = "groq/gpt-oss-120b"
+provider = "groq"
+upstream_model = "openai/gpt-oss-120b"
+
+[[models]]
+id = "groq/qwen3.8-27b"
+provider = "groq"
+upstream_model = "qwen/qwen3.8-27b"
+
+[[models]]
+id = "gemini/2.5-flash-lite"
+provider = "gemini"
+upstream_model = "gemini-2.5-flash-lite"
+
+[[models]]
+id = "gemini/2.5-flash"
+provider = "gemini"
+upstream_model = "gemini-2.5-flash"
+
+[[models]]
+id = "gemini/3.8-flash"
+provider = "gemini"
+upstream_model = "gemini-3.8-flash"

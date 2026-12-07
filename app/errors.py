@@ -1,0 +1,81 @@
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+from app.schemas import ErrorBody, ErrorResponse
+
+
+class GatewayError(Exception):
+    """Base class for every error the gateway raises on purpose."""
+
+    status_code = 500
+    error_type = "api_error"
+    code: str | None = None
+
+    def __init__(self, message: str, *, param: str | None = None, code: str | None = None):
+        super().__init__(message)
+        self.message = message
+        self.param = param
+        if code is not None:
+            self.code = code
+
+
+class InvalidRequestError(GatewayError):
+    status_code = 400
+    error_type = "invalid_request_error"
+
+
+class ModelNotFoundError(GatewayError):
+    status_code = 404
+    error_type = "invalid_request_error"
+    code = "model_not_found"
+
+
+class ProviderRateLimitError(GatewayError):
+    status_code = 429
+    error_type = "rate_limit_error"
+    code = "provider_rate_limited"
+
+
+class ProviderError(GatewayError):
+    status_code = 502
+    error_type = "api_error"
+    code = "provider_error"
+
+
+class ProviderTimeoutError(GatewayError):
+    status_code = 504
+    error_type = "api_error"
+    code = "provider_timeout"
+
+
+def _error_response(
+    status_code: int,
+    message: str,
+    error_type: str,
+    param: str | None = None,
+    code: str | None = None,
+) -> JSONResponse:
+    body = ErrorResponse(error=ErrorBody(message=message, type=error_type, param=param, code=code))
+    return JSONResponse(status_code=status_code, content=body.model_dump())
+
+
+async def gateway_error_handler(request: Request, exc: GatewayError) -> JSONResponse:
+    return _error_response(exc.status_code, exc.message, exc.error_type, exc.param, exc.code)
+
+
+async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    first = exc.errors()[0]
+    location = ".".join(str(part) for part in first["loc"] if part != "body")
+    message = f"{location}: {first['msg']}" if location else first["msg"]
+    return _error_response(400, message, "invalid_request_error", param=location or None)
+
+
+async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    return _error_response(500, "Internal server error", "api_error", code="internal_error")
+
+
+def register_error_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(GatewayError, gateway_error_handler)
+    app.add_exception_handler(RequestValidationError, validation_error_handler)
+    app.add_exception_handler(Exception, unhandled_error_handler)
