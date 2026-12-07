@@ -1,3 +1,6 @@
+import json
+from collections.abc import AsyncIterator
+
 import httpx
 
 from app.errors import (
@@ -35,6 +38,9 @@ class GroqProvider(Provider):
         self._api_key = api_key
         self._base_url = base_url.rstrip("/")
 
+    def _headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self._api_key}"}
+
     async def chat_completion(
         self, request: ChatCompletionRequest, upstream_model: str
     ) -> ChatCompletionResponse:
@@ -46,7 +52,7 @@ class GroqProvider(Provider):
             response = await self._client.post(
                 f"{self._base_url}/chat/completions",
                 json=payload,
-                headers={"Authorization": f"Bearer {self._api_key}"},
+                headers=self._headers(),
             )
         except httpx.TimeoutException as exc:
             raise ProviderTimeoutError("Groq did not respond in time") from exc
@@ -62,3 +68,41 @@ class GroqProvider(Provider):
             return ChatCompletionResponse(**data)
         except (ValueError, TypeError) as exc:
             raise ProviderError("Groq returned an invalid response") from exc
+
+    async def chat_completion_stream(
+        self, request: ChatCompletionRequest, upstream_model: str
+    ) -> AsyncIterator[dict]:
+        payload = request.model_dump(exclude_unset=True)
+        payload["model"] = upstream_model
+        payload["stream"] = True
+        payload.setdefault("stream_options", {"include_usage": True})
+
+        try:
+            async with self._client.stream(
+                "POST",
+                f"{self._base_url}/chat/completions",
+                json=payload,
+                headers=self._headers(),
+            ) as response:
+                if response.status_code != 200:
+                    await response.aread()
+                    raise _to_gateway_error(response)
+
+                async for line in response.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    data = line[5:].strip()
+                    if data == "[DONE]":
+                        break
+                    try:
+                        chunk = json.loads(data)
+                    except ValueError as exc:
+                        raise ProviderError(
+                            "Groq sent an invalid stream chunk"
+                        ) from exc
+                    chunk["model"] = request.model
+                    yield chunk
+        except httpx.TimeoutException as exc:
+            raise ProviderTimeoutError("Groq did not respond in time") from exc
+        except httpx.HTTPError as exc:
+            raise ProviderError("Lost connection to Groq") from exc

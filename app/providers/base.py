@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator
 
 from app.schemas import ChatCompletionRequest, ChatCompletionResponse
 
@@ -6,9 +7,22 @@ from app.schemas import ChatCompletionRequest, ChatCompletionResponse
 class Provider(ABC):
     """Contract every provider adapter must follow."""
 
-    name: str  # groq,gemini...any from model.toml
+    name: str
 
     @abstractmethod
     async def chat_completion(
-        self,request: ChatCompletionRequest, upstream_model: str
-    ) -> ChatCompletionResponse: ...
+        self, request: ChatCompletionRequest, upstream_model: str
+    ) -> ChatCompletionResponse:
+        """Return one complete OpenAI-shaped response."""
+        ...
+
+    @abstractmethod
+    def chat_completion_stream(
+        self, request: ChatCompletionRequest, upstream_model: str
+    ) -> AsyncIterator[dict]:
+        """Yield OpenAI-shaped chunks (as dicts) one at a time.
+
+        Every chunk's "model" is set to request.model. Failures that happen
+        before the first chunk must raise a GatewayError before anything is yielded.
+        """
+        ...
