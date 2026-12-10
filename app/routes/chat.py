@@ -4,7 +4,7 @@ from contextlib import aclosing
 
 from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
-
+from app.auth import CallerDep
 from app.errors import GatewayError, ModelNotFoundError, ProviderError
 from app.schemas import (
     ChatCompletionRequest,
@@ -44,12 +44,12 @@ async def _event_stream(
 
 @router.post("/v1/chat/completions", response_model=ChatCompletionResponse)
 async def chat_completions(
-    body: ChatCompletionRequest, request: Request
+    body: ChatCompletionRequest, request: Request, caller: CallerDep
 ) -> ChatCompletionResponse | StreamingResponse:
     entry = request.app.state.catalog.get(body.model)
     if entry is None:
         raise ModelNotFoundError(f"Model '{body.model}' not found", param="model")
-
+    caller.check_model(body.model)
     provider = request.app.state.providers.get(entry.provider)
     if provider is None:
         raise ModelNotFoundError(

@@ -6,3 +6,5 @@ pytest
 pytest-asyncio
 ruff
 python-dotenv
+sqlalchemy[asyncio]
+asyncpg 

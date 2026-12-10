@@ -27,6 +27,28 @@ class InvalidRequestError(GatewayError):
     error_type = "invalid_request_error"
 
 
+class AuthenticationError(GatewayError):
+    status_code = 401
+    error_type = "authentication_error"
+    code = "invalid_api_key"
+
+
+class PermissionDeniedError(GatewayError):
+    status_code = 403
+    error_type = "permission_error"
+    code = "permission_denied"
+
+class NotFoundError(GatewayError):
+    status_code = 404
+    error_type = "invalid_request_error"
+    code = "not_found"
+
+
+class ConflictError(GatewayError):
+    status_code = 409
+    error_type = "invalid_request_error"
+    code = "conflict"
+    
 class ModelNotFoundError(GatewayError):
     status_code = 404
     error_type = "invalid_request_error"
