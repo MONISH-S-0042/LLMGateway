@@ -1,11 +1,11 @@
 from fastapi import APIRouter, Request
 
+from app.auth import CallerDep
 from app.schemas import ModelList, ModelObject
 
-from app.auth import CallerDep
-
 router = APIRouter()
- 
+
+
 @router.get("/v1/models")
 async def list_models(request: Request, caller: CallerDep) -> ModelList:
     providers = request.app.state.providers

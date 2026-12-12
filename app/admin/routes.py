@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
@@ -8,14 +8,18 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.admin.auth import require_admin
+from app.auth import invalidate_caller
 from app.db.models import Team, VirtualKey
 from app.db.session import get_session
 from app.errors import ConflictError, InvalidRequestError, NotFoundError
 from app.security import generate_key
 
-router = APIRouter(prefix="/admin", dependencies=[Depends(require_admin)], tags=["admin"])
+router = APIRouter(
+    prefix="/admin", dependencies=[Depends(require_admin)], tags=["admin"]
+)
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
+MICRO = 1_000_000
 
 
 class TeamCreate(BaseModel):
@@ -34,6 +38,20 @@ class KeyCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     allowed_models: list[str] | None = Field(default=None, min_length=1)
     expires_in_days: int | None = Field(default=None, gt=0)
+    rpm_limit: int | None = Field(default=None, gt=0)
+    token_limit: int | None = Field(default=None, gt=0)
+    token_window_minutes: int | None = Field(default=None, ge=1, le=43200)
+    monthly_budget_usd: float | None = Field(default=None, gt=0)
+    fail_open: bool = False
+
+
+class KeyUpdate(BaseModel):
+    allowed_models: list[str] | None = Field(default=None, min_length=1)
+    rpm_limit: int | None = Field(default=None, gt=0)
+    token_limit: int | None = Field(default=None, gt=0)
+    token_window_minutes: int | None = Field(default=None, ge=1, le=43200)
+    monthly_budget_usd: float | None = Field(default=None, gt=0)
+    fail_open: bool | None = None
 
 
 class KeyOut(BaseModel):
@@ -42,6 +60,12 @@ class KeyOut(BaseModel):
     name: str
     key_prefix: str
     allowed_models: list[str] | None
+    rpm_limit: int | None
+    token_limit: int | None
+    token_window_minutes: int | None
+    monthly_budget_micro_usd: int | None
+    monthly_budget_usd: float | None
+    fail_open: bool
     status: str
     expires_at: datetime | None
     revoked_at: datetime | None
@@ -53,7 +77,19 @@ class KeyCreated(KeyOut):
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
+
+
+def _to_micro(usd: float) -> int:
+    return max(1, round(usd * MICRO))
+
+
+def _check_models(model_ids: list[str] | None, request: Request) -> None:
+    for model_id in model_ids or []:
+        if model_id not in request.app.state.catalog:
+            raise InvalidRequestError(
+                f"Unknown model '{model_id}'", param="allowed_models"
+            )
 
 
 def _key_out(key: VirtualKey) -> KeyOut:
@@ -63,12 +99,19 @@ def _key_out(key: VirtualKey) -> KeyOut:
         status = "expired"
     else:
         status = "active"
+    micro = key.monthly_budget_micro_usd
     return KeyOut(
         id=key.id,
         team_id=key.team_id,
         name=key.name,
         key_prefix=key.key_prefix,
         allowed_models=key.allowed_models,
+        rpm_limit=key.rpm_limit,
+        token_limit=key.token_limit,
+        token_window_minutes=key.token_window_minutes,
+        monthly_budget_micro_usd=micro,
+        monthly_budget_usd=None if micro is None else micro / MICRO,
+        fail_open=key.fail_open,
         status=status,
         expires_at=key.expires_at,
         revoked_at=key.revoked_at,
@@ -84,7 +127,9 @@ async def create_team(body: TeamCreate, session: SessionDep) -> TeamOut:
         await session.commit()
     except IntegrityError:
         await session.rollback()
-        raise ConflictError(f"Team '{body.name}' already exists", param="name") from None
+        raise ConflictError(
+            f"Team '{body.name}' already exists", param="name"
+        ) from None
     return TeamOut(id=team.id, name=team.name, created_at=team.created_at, key_count=0)
 
 
@@ -98,23 +143,33 @@ async def list_teams(session: SessionDep) -> list[TeamOut]:
 
 
 @router.post("/keys", status_code=201)
-async def create_key(body: KeyCreate, request: Request, session: SessionDep) -> KeyCreated:
+async def create_key(
+    body: KeyCreate, request: Request, session: SessionDep
+) -> KeyCreated:
     team = await session.get(Team, body.team_id)
     if team is None:
         raise NotFoundError(f"Team {body.team_id} not found", param="team_id")
-
-    for model_id in body.allowed_models or []:
-        if model_id not in request.app.state.catalog:
-            raise InvalidRequestError(f"Unknown model '{model_id}'", param="allowed_models")
+    _check_models(body.allowed_models, request)
 
     generated = generate_key()
-    expires_at = _now() + timedelta(days=body.expires_in_days) if body.expires_in_days else None
+    expires_at = (
+        _now() + timedelta(days=body.expires_in_days) if body.expires_in_days else None
+    )
     key = VirtualKey(
         team_id=team.id,
         name=body.name,
         key_prefix=generated.prefix,
         key_hash=generated.key_hash,
         allowed_models=body.allowed_models,
+        rpm_limit=body.rpm_limit,
+        token_limit=body.token_limit,
+        token_window_minutes=body.token_window_minutes,
+        monthly_budget_micro_usd=(
+            None
+            if body.monthly_budget_usd is None
+            else _to_micro(body.monthly_budget_usd)
+        ),
+        fail_open=body.fail_open,
         expires_at=expires_at,
     )
     session.add(key)
@@ -131,12 +186,42 @@ async def list_keys(session: SessionDep, team_id: int | None = None) -> list[Key
     return [_key_out(k) for k in keys]
 
 
+@router.patch("/keys/{key_id}")
+async def update_key(
+    key_id: int, body: KeyUpdate, request: Request, session: SessionDep
+) -> KeyOut:
+    key = await session.get(VirtualKey, key_id)
+    if key is None:
+        raise NotFoundError(f"Key {key_id} not found", param="key_id")
+
+    if key.revoked_at is not None or (
+        key.expires_at is not None and key.expires_at <= datetime.now(UTC)
+    ):
+        raise InvalidRequestError(f"Key {key_id} is expired or revoked", param="key_id")
+
+    changes = body.model_dump(exclude_unset=True)
+    if "fail_open" in changes and changes["fail_open"] is None:
+        raise InvalidRequestError("fail_open cannot be null", param="fail_open")
+    _check_models(changes.get("allowed_models"), request)
+
+    if "monthly_budget_usd" in changes:
+        usd = changes.pop("monthly_budget_usd")
+        key.monthly_budget_micro_usd = None if usd is None else _to_micro(usd)
+    for field, value in changes.items():
+        setattr(key, field, value)
+
+    await session.commit()
+    await invalidate_caller(request.app.state.redis, key.key_hash)
+    return _key_out(key)
+
+
 @router.post("/keys/{key_id}/revoke")
-async def revoke_key(key_id: int, session: SessionDep) -> KeyOut:
+async def revoke_key(key_id: int, request: Request, session: SessionDep) -> KeyOut:
     key = await session.get(VirtualKey, key_id)
     if key is None:
         raise NotFoundError(f"Key {key_id} not found", param="key_id")
     if key.revoked_at is None:
         key.revoked_at = _now()
         await session.commit()
+    await invalidate_caller(request.app.state.redis, key.key_hash)
     return _key_out(key)

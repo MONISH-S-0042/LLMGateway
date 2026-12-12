@@ -8,3 +8,4 @@ ruff
 python-dotenv
 sqlalchemy[asyncio]
 asyncpg 
+redis[hiredis]

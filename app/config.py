@@ -2,6 +2,7 @@ import tomllib
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+
 from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
@@ -13,6 +14,8 @@ class ModelEntry(BaseModel):
     id: str
     provider: Literal["groq", "gemini"]
     upstream_model: str
+    input_usd_per_million: float = Field(default=0, ge=0)
+    output_usd_per_million: float = Field(default=0, ge=0)
 
 
 class Settings(BaseSettings):
@@ -31,6 +34,9 @@ class Settings(BaseSettings):
     postgres_db: str
     postgres_host: str = "localhost"
     postgres_port: int = 5432
+    redis_url: str = "redis://localhost:6379/0"
+    default_token_window_minutes: int = Field(default=360, ge=1, le=43200)
+    auth_cache_ttl_seconds: int = Field(default=60, ge=0, le=3600)
 
     @property
     def database_url(self) -> URL:

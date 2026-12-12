@@ -1,41 +1,77 @@
+import asyncio
+import logging
 from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import FastAPI
-from app.config import get_settings, load_models
-from app.errors import register_error_handlers
-from app.providers.groq import GroqProvider
-from app.db.session import make_engine, make_session_factory
-from app.db.models import Base
-from app.routes import chat, models
+from redis.exceptions import RedisError
+
+from app.admin import reports as admin_reports
 from app.admin import routes as admin_routes
+from app.config import get_settings, load_models
+from app.db.models import Base
+from app.db.session import make_engine, make_session_factory
+from app.errors import register_error_handlers
+from app.middleware import RequestIdMiddleware
+from app.providers.groq import GroqProvider
+from app.redis_client import make_redis
+from app.routes import chat, models
+
+logger = logging.getLogger("gateway")
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
     catalog = {entry.id: entry for entry in load_models(settings.models_file)}
 
+    for entry in catalog.values():
+        if entry.input_usd_per_million == 0 and entry.output_usd_per_million == 0:
+            logger.warning(
+                "Model %s has no price set; its cost will be recorded as 0", entry.id
+            )
+
+    app.state.background_tasks = set()
     engine = make_engine(settings.database_url)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     app.state.session_factory = make_session_factory(engine)
 
+    redis_client = make_redis(settings.redis_url)
     try:
-        async with httpx.AsyncClient(timeout=settings.request_timeout_seconds) as client:
+        await redis_client.ping()
+    except (RedisError, OSError):
+        logger.warning(
+            "Redis is unreachable at startup; limit checks will follow each key's fail_open setting"
+        )
+    app.state.redis = redis_client
+
+    try:
+        async with httpx.AsyncClient(
+            timeout=settings.request_timeout_seconds
+        ) as client:
             app.state.catalog = catalog
             app.state.providers = {
-                "groq": GroqProvider(client, settings.groq_api_key, settings.groq_base_url),
+                "groq": GroqProvider(
+                    client, settings.groq_api_key, settings.groq_base_url
+                ),
             }
             yield
     finally:
+        if app.state.background_tasks:
+            await asyncio.gather(*app.state.background_tasks, return_exceptions=True)
+        await redis_client.aclose()
         await engine.dispose()
 
 
 app = FastAPI(title="LLM Gateway", lifespan=lifespan)
+app.add_middleware(RequestIdMiddleware)
 register_error_handlers(app)
 app.include_router(chat.router)
 app.include_router(models.router)
 app.include_router(admin_routes.router)
+app.include_router(admin_reports.router)
+
 
 @app.get("/health")
 async def health() -> dict[str, str]:

@@ -13,11 +13,17 @@ class GatewayError(Exception):
     code: str | None = None
 
     def __init__(
-        self, message: str, *, param: str | None = None, code: str | None = None
+        self,
+        message: str,
+        *,
+        param: str | None = None,
+        code: str | None = None,
+        headers: dict[str, str] | None = None,
     ):
         super().__init__(message)
         self.message = message
         self.param = param
+        self.headers = headers or {}
         if code is not None:
             self.code = code
 
@@ -38,6 +44,7 @@ class PermissionDeniedError(GatewayError):
     error_type = "permission_error"
     code = "permission_denied"
 
+
 class NotFoundError(GatewayError):
     status_code = 404
     error_type = "invalid_request_error"
@@ -48,11 +55,30 @@ class ConflictError(GatewayError):
     status_code = 409
     error_type = "invalid_request_error"
     code = "conflict"
-    
+
+
 class ModelNotFoundError(GatewayError):
     status_code = 404
     error_type = "invalid_request_error"
     code = "model_not_found"
+
+
+class RateLimitError(GatewayError):
+    status_code = 429
+    error_type = "rate_limit_error"
+    code = "rate_limit_exceeded"
+
+
+class BudgetExceededError(GatewayError):
+    status_code = 429
+    error_type = "insufficient_quota"
+    code = "budget_exceeded"
+
+
+class LimitsUnavailableError(GatewayError):
+    status_code = 503
+    error_type = "api_error"
+    code = "limits_unavailable"
 
 
 class ProviderRateLimitError(GatewayError):
@@ -79,16 +105,19 @@ def _error_response(
     error_type: str,
     param: str | None = None,
     code: str | None = None,
+    headers: dict[str, str] | None = None,
 ) -> JSONResponse:
     body = ErrorResponse(
         error=ErrorBody(message=message, type=error_type, param=param, code=code)
     )
-    return JSONResponse(status_code=status_code, content=body.model_dump())
+    return JSONResponse(
+        status_code=status_code, content=body.model_dump(), headers=headers
+    )
 
 
 async def gateway_error_handler(request: Request, exc: GatewayError) -> JSONResponse:
     return _error_response(
-        exc.status_code, exc.message, exc.error_type, exc.param, exc.code
+        exc.status_code, exc.message, exc.error_type, exc.param, exc.code, exc.headers
     )
 
 
