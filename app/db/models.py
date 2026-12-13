@@ -59,6 +59,7 @@ class UsageLog(Base):
     team_id = Column(Integer, ForeignKey("teams.id"), nullable=False)
     request_id = Column(String, nullable=False)
     model = Column(String, nullable=False)
+    requested_model = Column(String, nullable=True)
     provider = Column(String, nullable=True)
     upstream_model = Column(String, nullable=True)
     stream = Column(Boolean, nullable=False, default=False)

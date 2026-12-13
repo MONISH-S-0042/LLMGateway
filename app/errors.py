@@ -6,11 +6,10 @@ from app.schemas import ErrorBody, ErrorResponse
 
 
 class GatewayError(Exception):
-    """Base class for every error the gateway raises on purpose."""
-
     status_code = 500
     error_type = "api_error"
     code: str | None = None
+    retryable = False
 
     def __init__(
         self,
@@ -19,6 +18,7 @@ class GatewayError(Exception):
         param: str | None = None,
         code: str | None = None,
         headers: dict[str, str] | None = None,
+        retryable: bool | None = None,
     ):
         super().__init__(message)
         self.message = message
@@ -26,6 +26,8 @@ class GatewayError(Exception):
         self.headers = headers or {}
         if code is not None:
             self.code = code
+        if retryable is not None:
+            self.retryable = retryable
 
 
 class InvalidRequestError(GatewayError):
@@ -97,6 +99,12 @@ class ProviderTimeoutError(GatewayError):
     status_code = 504
     error_type = "api_error"
     code = "provider_timeout"
+
+
+class AllModelsUnavailableError(GatewayError):
+    status_code = 503
+    error_type = "api_error"
+    code = "models_unavailable"
 
 
 def _error_response(

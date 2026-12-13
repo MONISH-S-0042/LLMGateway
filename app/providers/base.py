@@ -11,14 +11,20 @@ class Provider(ABC):
 
     @abstractmethod
     async def chat_completion(
-        self, request: ChatCompletionRequest, upstream_model: str
+        self,
+        request: ChatCompletionRequest,
+        upstream_model: str,
+        timeout: float | None = None,
     ) -> ChatCompletionResponse:
         """Return one complete OpenAI-shaped response."""
         ...
 
     @abstractmethod
     def chat_completion_stream(
-        self, request: ChatCompletionRequest, upstream_model: str
+        self,
+        request: ChatCompletionRequest,
+        upstream_model: str,
+        timeout: float | None = None,
     ) -> AsyncIterator[dict]:
         """Yield OpenAI-shaped chunks (as dicts) one at a time.
 

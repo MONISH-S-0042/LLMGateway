@@ -7,10 +7,12 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import StreamingResponse
 
 from app.auth import Caller, CallerDep
-from app.config import ModelEntry
+from app.config import ModelEntry, get_settings
 from app.costs import cost_micro_usd
-from app.errors import GatewayError, ModelNotFoundError, ProviderError
+from app.errors import GatewayError
 from app.limits import QuotaInfo, check_budget, check_request_limit, check_token_quota
+from app.resilience import call_with_retries, open_stream_with_retries, with_fallbacks
+from app.routing import resolve_model
 from app.schemas import (
     ChatCompletionRequest,
     ChatCompletionResponse,
@@ -36,6 +38,42 @@ def _error_event(exc: GatewayError) -> bytes:
     return _sse(body.model_dump())
 
 
+def _retry_settings() -> dict:
+    s = get_settings()
+    return {
+        "max_attempts": s.retry_max_attempts,
+        "base_delay": s.retry_base_delay_seconds,
+        "max_delay": s.retry_max_delay_seconds,
+    }
+
+
+def _candidates(
+    request: Request, caller: Caller, entry: ModelEntry
+) -> list[ModelEntry]:
+    catalog = request.app.state.catalog
+    providers = request.app.state.providers
+    chain = [entry]
+    for model_id in entry.fallbacks:
+        fallback = catalog.get(model_id)
+        if (
+            fallback is not None
+            and fallback.provider in providers
+            and caller.allows(fallback.id)
+            and fallback not in chain
+        ):
+            chain.append(fallback)
+    return chain
+
+
+def _fallback_headers(requested: ModelEntry, served: ModelEntry) -> dict[str, str]:
+    if served.id == requested.id:
+        return {}
+    return {
+        "X-Gateway-Served-Model": served.id,
+        "X-Gateway-Fallback-From": requested.id,
+    }
+
+
 def _log(
     request: Request,
     caller: Caller,
@@ -52,14 +90,15 @@ def _log(
     prompt = usage.prompt_tokens if usage else None
     completion = usage.completion_tokens if usage else None
     total = usage.total_tokens if usage else None
-    cost = cost_micro_usd(entry, prompt, completion) if entry and usage else 0
+    cost = cost_micro_usd(entry, prompt, completion, total) if entry and usage else 0
     record_usage(
         request.app,
         UsageRecord(
             key_id=caller.key_id,
             team_id=caller.team_id,
             request_id=request.state.request_id,
-            model=body.model,
+            model=entry.id if entry else body.model,
+            requested_model=body.model,
             stream=body.stream,
             status=status,
             http_status=http_status,
@@ -148,18 +187,16 @@ async def chat_completions(
     entry: ModelEntry | None = None
     try:
         redis = request.app.state.redis
+        providers = request.app.state.providers
         rate_info = await check_request_limit(redis, caller)
 
-        entry = request.app.state.catalog.get(body.model)
-        if entry is None:
-            raise ModelNotFoundError(f"Model '{body.model}' not found", param="model")
-        caller.check_model(body.model)
-
-        provider = request.app.state.providers.get(entry.provider)
-        if provider is None:
-            raise ModelNotFoundError(
-                f"Model '{body.model}' is not available", param="model"
-            )
+        entry = resolve_model(
+            body,
+            request.app.state.catalog,
+            request.app.state.aliases,
+            providers,
+            caller,
+        )
 
         quota_info = await check_token_quota(redis, caller)
         await check_budget(redis, request.app.state.session_factory, caller)
@@ -168,22 +205,39 @@ async def chat_completions(
             **(rate_info.headers() if rate_info else {}),
             **(quota_info.headers() if quota_info else {}),
         }
+        candidates = _candidates(request, caller, entry)
 
         if not body.stream:
-            result = await provider.chat_completion(body, entry.upstream_model)
+
+            async def attempt(candidate: ModelEntry) -> ChatCompletionResponse:
+                attempt_body = body.model_copy(update={"model": candidate.id})
+                return await call_with_retries(
+                    lambda: providers[candidate.provider].chat_completion(
+                        attempt_body,
+                        candidate.upstream_model,
+                        candidate.timeout_seconds,
+                    ),
+                    label=candidate.id,
+                    **_retry_settings(),
+                )
+
+            served, result = await with_fallbacks(
+                candidates, attempt, request.app.state.breaker
+            )
+            headers = {**rate_headers, **_fallback_headers(entry, served)}
             used = (result.usage.total_tokens or 0) if result.usage else 0
             if quota_info:
-                rate_headers.update(
+                headers.update(
                     QuotaInfo(
                         quota_info.limit, max(0, quota_info.remaining - used)
                     ).headers()
                 )
-            response.headers.update(rate_headers)
+            response.headers.update(headers)
             _log(
                 request,
                 caller,
                 body,
-                entry,
+                served,
                 started,
                 status="success",
                 http_status=200,
@@ -191,13 +245,20 @@ async def chat_completions(
             )
             return result
 
-        stream = provider.chat_completion_stream(body, entry.upstream_model)
-        try:
-            first = await anext(stream)
-        except StopAsyncIteration:
-            raise ProviderError("Provider returned an empty stream") from None
+        async def open_stream(candidate: ModelEntry):
+            attempt_body = body.model_copy(update={"model": candidate.id})
+            return await open_stream_with_retries(
+                lambda: providers[candidate.provider].chat_completion_stream(
+                    attempt_body, candidate.upstream_model, candidate.timeout_seconds
+                ),
+                label=candidate.id,
+                **_retry_settings(),
+            )
 
-        tracker = _StreamTracker(request, caller, body, entry, started)
+        served, (stream, first) = await with_fallbacks(
+            candidates, open_stream, request.app.state.breaker
+        )
+        tracker = _StreamTracker(request, caller, body, served, started)
         tracker.on_chunk(first)
         return StreamingResponse(
             _event_stream(first, stream, tracker),
@@ -206,6 +267,7 @@ async def chat_completions(
                 "Cache-Control": "no-cache",
                 "X-Accel-Buffering": "no",
                 **rate_headers,
+                **_fallback_headers(entry, served),
             },
         )
     except GatewayError as exc:

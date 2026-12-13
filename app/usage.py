@@ -21,6 +21,7 @@ class UsageRecord:
     http_status: int
     provider: str | None = None
     upstream_model: str | None = None
+    requested_model: str | None = None
     error_code: str | None = None
     prompt_tokens: int | None = None
     completion_tokens: int | None = None

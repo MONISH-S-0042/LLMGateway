@@ -10,6 +10,7 @@ provider = "groq"
 upstream_model = "openai/gpt-oss-20b"
 input_usd_per_million = 0.17
 output_usd_per_million = 0.36
+fallbacks = ["groq/gpt-oss-120b", "gemini/3.5-flash-lite"]
 
 [[models]]
 id = "groq/gpt-oss-120b"
@@ -17,6 +18,7 @@ provider = "groq"
 upstream_model = "openai/gpt-oss-120b"
 input_usd_per_million = 0.33
 output_usd_per_million = 0.71
+fallbacks = ["groq/gpt-oss-20b", "gemini/3.5-flash-lite"]
 
 [[models]]
 id = "groq/qwen3.8-27b"
@@ -26,16 +28,45 @@ input_usd_per_million = 0.80
 output_usd_per_million = 4.00
 
 [[models]]
-id = "gemini/2.5-flash-lite"
+id = "gemini/3.5-flash-lite"
 provider = "gemini"
-upstream_model = "gemini-2.5-flash-lite"
+upstream_model = "gemini-3.5-flash-lite"
+input_usd_per_million = 0.10
+output_usd_per_million = 0.40
+fallbacks = ["groq/gpt-oss-20b"]
 
 [[models]]
-id = "gemini/2.5-flash"
+id = "gemini/3.5-flash"
 provider = "gemini"
-upstream_model = "gemini-2.5-flash"
+upstream_model = "gemini-3.5-flash"
+input_usd_per_million = 0.30
+output_usd_per_million = 3.50
 
 [[models]]
 id = "gemini/3.8-flash"
 provider = "gemini"
 upstream_model = "gemini-3.8-flash"
+input_usd_per_million = 0.75
+output_usd_per_million = 3.75
+timeout_seconds = 120
+fallbacks = ["gemini/3.5-flash-lite", "groq/gpt-oss-120b"]
+
+[[aliases]]
+name = "fast"
+default = "groq/gpt-oss-20b"
+
+[[aliases]]
+name = "smart"
+default = "groq/gpt-oss-120b"
+
+[[aliases]]
+name = "auto"
+default = "groq/gpt-oss-20b"
+
+[[aliases.rules]]
+has_images = true
+use = "gemini/3.8-flash"
+
+[[aliases.rules]]
+prompt_tokens_over = 20000
+use = "gemini/3.8-flash"
