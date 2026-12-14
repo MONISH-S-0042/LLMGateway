@@ -3,8 +3,10 @@ import logging
 from contextlib import asynccontextmanager
 
 import httpx
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from redis.exceptions import RedisError
+from sqlalchemy import text
 
 from app.admin import reports as admin_reports
 from app.admin import routes as admin_routes
@@ -92,3 +94,24 @@ app.include_router(admin_reports.router)
 @app.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/ready")
+async def ready(request: Request) -> JSONResponse:
+    checks: dict[str, str] = {}
+    try:
+        async with request.app.state.session_factory() as session:
+            await session.execute(text("select 1"))
+        checks["postgres"] = "ok"
+    except Exception:
+        checks["postgres"] = "unavailable"
+    try:
+        await request.app.state.redis.ping()
+        checks["redis"] = "ok"
+    except Exception:
+        checks["redis"] = "unavailable"
+    is_ready = all(value == "ok" for value in checks.values())
+    return JSONResponse(
+        {"status": "ready" if is_ready else "not_ready", **checks},
+        status_code=200 if is_ready else 503,
+    )
