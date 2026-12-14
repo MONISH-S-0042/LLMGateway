@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.admin.auth import require_admin
 from app.auth import invalidate_caller
+from app.cache import purge as purge_cache
 from app.db.models import Team, VirtualKey
 from app.db.session import get_session
 from app.errors import ConflictError, InvalidRequestError, NotFoundError
@@ -41,6 +42,7 @@ class KeyCreate(BaseModel):
     token_window_minutes: int | None = Field(default=None, ge=1, le=43200)
     monthly_budget_usd: float | None = Field(default=None, gt=0)
     fail_open: bool = False
+    cache_enabled: bool = False
 
 
 class KeyUpdate(BaseModel):
@@ -50,6 +52,7 @@ class KeyUpdate(BaseModel):
     token_window_minutes: int | None = Field(default=None, ge=1, le=43200)
     monthly_budget_usd: float | None = Field(default=None, gt=0)
     fail_open: bool | None = None
+    cache_enabled: bool | None = None
 
 
 class KeyOut(BaseModel):
@@ -64,6 +67,7 @@ class KeyOut(BaseModel):
     monthly_budget_micro_usd: int | None
     monthly_budget_usd: float | None
     fail_open: bool
+    cache_enabled: bool
     status: str
     expires_at: datetime | None
     revoked_at: datetime | None
@@ -108,6 +112,7 @@ def _key_out(key: VirtualKey) -> KeyOut:
         monthly_budget_micro_usd=micro,
         monthly_budget_usd=None if micro is None else micro / MICRO,
         fail_open=key.fail_open,
+        cache_enabled=key.cache_enabled,
         status=status,
         expires_at=key.expires_at,
         revoked_at=key.revoked_at,
@@ -157,6 +162,7 @@ async def create_key(body: KeyCreate, request: Request, session: SessionDep) -> 
             None if body.monthly_budget_usd is None else _to_micro(body.monthly_budget_usd)
         ),
         fail_open=body.fail_open,
+        cache_enabled=body.cache_enabled,
         expires_at=expires_at,
     )
     session.add(key)
@@ -185,8 +191,9 @@ async def update_key(key_id: int, body: KeyUpdate, request: Request, session: Se
         raise InvalidRequestError(f"Key {key_id} is expired or revoked", param="key_id")
 
     changes = body.model_dump(exclude_unset=True)
-    if "fail_open" in changes and changes["fail_open"] is None:
-        raise InvalidRequestError("fail_open cannot be null", param="fail_open")
+    for flag in ("fail_open", "cache_enabled"):
+        if flag in changes and changes[flag] is None:
+            raise InvalidRequestError(f"{flag} cannot be null", param=flag)
     _check_models(changes.get("allowed_models"), request)
 
     if "monthly_budget_usd" in changes:
@@ -210,3 +217,8 @@ async def revoke_key(key_id: int, request: Request, session: SessionDep) -> KeyO
         await session.commit()
     await invalidate_caller(request.app.state.redis, key.key_hash)
     return _key_out(key)
+
+
+@router.delete("/cache")
+async def purge_cache_entries(request: Request, team_id: int | None = None) -> dict:
+    return {"deleted": await purge_cache(request.app.state.redis, team_id)}

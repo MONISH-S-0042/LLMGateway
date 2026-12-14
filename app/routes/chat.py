@@ -7,6 +7,15 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import StreamingResponse
 
 from app.auth import Caller, CallerDep
+from app.cache import (
+    StreamRecorder,
+    age_seconds,
+    cache_key,
+    decide,
+    get_entry,
+    response_entry,
+    store_later,
+)
 from app.config import ModelEntry, get_settings
 from app.costs import cost_micro_usd
 from app.errors import GatewayError
@@ -70,6 +79,30 @@ def _fallback_headers(requested: ModelEntry, served: ModelEntry) -> dict[str, st
     }
 
 
+def _cache_headers(cache_status: str | None, cached: dict | None = None) -> dict[str, str]:
+    if cache_status is None:
+        return {}
+    headers = {"X-Gateway-Cache": cache_status}
+    if cache_status == "hit" and cached is not None:
+        headers["Age"] = str(age_seconds(cached))
+    return headers
+
+
+def _cached_response(
+    cached: dict | None, stream: bool
+) -> ChatCompletionResponse | list[dict] | None:
+    # turns a stored entry into something we can serve, or None if it is unusable
+    if cached is None or cached.get("stream") != stream:
+        return None
+    if stream:
+        chunks = cached.get("chunks")
+        return chunks if isinstance(chunks, list) and chunks else None
+    try:
+        return ChatCompletionResponse.model_validate(cached.get("body"))
+    except ValueError:
+        return None
+
+
 def _log(
     request: Request,
     caller: Caller,
@@ -82,7 +115,9 @@ def _log(
     error_code: str | None = None,
     usage: Usage | None = None,
     time_to_first_chunk_ms: int | None = None,
-) -> None:
+    cache_status: str | None = None,
+    saved_micro_usd: int = 0,
+) -> int:
     prompt = usage.prompt_tokens if usage else None
     completion = usage.completion_tokens if usage else None
     total = usage.total_tokens if usage else None
@@ -107,9 +142,12 @@ def _log(
             cost_micro_usd=cost,
             latency_ms=int((time.perf_counter() - started) * 1000),
             time_to_first_chunk_ms=time_to_first_chunk_ms,
+            cache_status=cache_status,
+            saved_micro_usd=saved_micro_usd,
         ),
         caller.token_window_minutes,
     )
+    return cost
 
 
 class _StreamTracker:
@@ -120,16 +158,20 @@ class _StreamTracker:
         body: ChatCompletionRequest,
         entry: ModelEntry,
         started: float,
+        cache_status: str | None = None,
     ):
         self.request = request
         self.caller = caller
         self.body = body
         self.entry = entry
         self.started = started
+        self.cache_status = cache_status
         self.first_chunk_ms: int | None = None
         self.usage: Usage | None = None
         self.status = "client_disconnected"
         self.error_code: str | None = None
+        self.recorder: StreamRecorder | None = None
+        self.cache_key: str | None = None
 
     def on_chunk(self, chunk: dict) -> None:
         if self.first_chunk_ms is None:
@@ -137,9 +179,11 @@ class _StreamTracker:
         raw_usage = chunk.get("usage")
         if isinstance(raw_usage, dict) and raw_usage:
             self.usage = Usage.model_validate(raw_usage)
+        if self.recorder is not None:
+            self.recorder.add(chunk)
 
     def finish(self) -> None:
-        _log(
+        cost = _log(
             self.request,
             self.caller,
             self.body,
@@ -150,7 +194,25 @@ class _StreamTracker:
             error_code=self.error_code,
             usage=self.usage,
             time_to_first_chunk_ms=self.first_chunk_ms,
+            cache_status=self.cache_status,
         )
+        if self.recorder is not None and self.cache_key is not None and self.status == "success":
+            stored = self.recorder.entry(
+                model=self.entry.id,
+                provider=self.entry.provider,
+                upstream_model=self.entry.upstream_model,
+                cost_micro_usd=cost,
+            )
+            if stored is not None:
+                s = get_settings()
+                store_later(
+                    self.request.app,
+                    self.cache_key,
+                    stored,
+                    s.cache_ttl_seconds,
+                    s.cache_max_entry_bytes,
+                )
+        self.recorder = None  # let go of the collected chunks
 
 
 async def _event_stream(
@@ -172,6 +234,39 @@ async def _event_stream(
     yield b"data: [DONE]\n\n"
 
 
+async def _replay_stream(
+    request: Request,
+    caller: Caller,
+    body: ChatCompletionRequest,
+    entry: ModelEntry,
+    started: float,
+    chunks: list[dict],
+    saved_micro_usd: int,
+) -> AsyncIterator[bytes]:
+    status = "client_disconnected"
+    first_chunk_ms: int | None = None
+    try:
+        for chunk in chunks:
+            if first_chunk_ms is None:
+                first_chunk_ms = int((time.perf_counter() - started) * 1000)
+            yield _sse(chunk)
+        status = "success"
+    finally:
+        _log(
+            request,
+            caller,
+            body,
+            entry,
+            started,
+            status=status,
+            http_status=200,
+            time_to_first_chunk_ms=first_chunk_ms,
+            cache_status="hit",
+            saved_micro_usd=saved_micro_usd if status == "success" else 0,
+        )
+    yield b"data: [DONE]\n\n"
+
+
 @router.post("/v1/chat/completions", response_model=ChatCompletionResponse)
 async def chat_completions(
     body: ChatCompletionRequest,
@@ -181,9 +276,11 @@ async def chat_completions(
 ) -> ChatCompletionResponse | StreamingResponse:
     started = time.perf_counter()
     entry: ModelEntry | None = None
+    cache_status: str | None = None
     try:
         redis = request.app.state.redis
         providers = request.app.state.providers
+        settings = get_settings()
         rate_info = await check_request_limit(redis, caller)
 
         entry = resolve_model(
@@ -201,6 +298,43 @@ async def chat_completions(
             **(rate_info.headers() if rate_info else {}),
             **(quota_info.headers() if quota_info else {}),
         }
+
+        key: str | None = None
+        cache_mode = decide(caller.cache_enabled, body, request.headers.get("x-gateway-cache"))
+        if cache_mode == "bypass":
+            cache_status = "bypass"
+        elif cache_mode == "use":
+            key = cache_key(caller.team_id, entry.id, body)
+            cached = await get_entry(redis, key)
+            hit = _cached_response(cached, body.stream)
+            if hit is not None and cached is not None:
+                hit_headers = {**rate_headers, **_cache_headers("hit", cached)}
+                saved = int(cached.get("cost_micro_usd") or 0)
+                if isinstance(hit, ChatCompletionResponse):
+                    response.headers.update(hit_headers)
+                    _log(
+                        request,
+                        caller,
+                        body,
+                        entry,
+                        started,
+                        status="success",
+                        http_status=200,
+                        cache_status="hit",
+                        saved_micro_usd=saved,
+                    )
+                    return hit
+                return StreamingResponse(
+                    _replay_stream(request, caller, body, entry, started, hit, saved),
+                    media_type="text/event-stream",
+                    headers={
+                        "Cache-Control": "no-cache",
+                        "X-Accel-Buffering": "no",
+                        **hit_headers,
+                    },
+                )
+            cache_status = "miss"
+
         candidates = _candidates(request, caller, entry)
 
         if not body.stream:
@@ -218,14 +352,18 @@ async def chat_completions(
                 )
 
             served, result = await with_fallbacks(candidates, attempt, request.app.state.breaker)
-            headers = {**rate_headers, **_fallback_headers(entry, served)}
+            headers = {
+                **rate_headers,
+                **_fallback_headers(entry, served),
+                **_cache_headers(cache_status),
+            }
             used = (result.usage.total_tokens or 0) if result.usage else 0
             if quota_info:
                 headers.update(
                     QuotaInfo(quota_info.limit, max(0, quota_info.remaining - used)).headers()
                 )
             response.headers.update(headers)
-            _log(
+            cost = _log(
                 request,
                 caller,
                 body,
@@ -234,7 +372,24 @@ async def chat_completions(
                 status="success",
                 http_status=200,
                 usage=result.usage,
+                cache_status=cache_status,
             )
+            if key is not None and served.id == entry.id:
+                stored = response_entry(
+                    result.model_dump(mode="json"),
+                    model=served.id,
+                    provider=served.provider,
+                    upstream_model=served.upstream_model,
+                    cost_micro_usd=cost,
+                )
+                if stored is not None:
+                    store_later(
+                        request.app,
+                        key,
+                        stored,
+                        settings.cache_ttl_seconds,
+                        settings.cache_max_entry_bytes,
+                    )
             return result
 
         async def open_stream(candidate: ModelEntry):
@@ -250,7 +405,10 @@ async def chat_completions(
         served, (stream, first) = await with_fallbacks(
             candidates, open_stream, request.app.state.breaker
         )
-        tracker = _StreamTracker(request, caller, body, served, started)
+        tracker = _StreamTracker(request, caller, body, served, started, cache_status)
+        if key is not None and served.id == entry.id:
+            tracker.recorder = StreamRecorder(settings.cache_max_entry_bytes)
+            tracker.cache_key = key
         tracker.on_chunk(first)
         return StreamingResponse(
             _event_stream(first, stream, tracker),
@@ -260,6 +418,7 @@ async def chat_completions(
                 "X-Accel-Buffering": "no",
                 **rate_headers,
                 **_fallback_headers(entry, served),
+                **_cache_headers(cache_status),
             },
         )
     except GatewayError as exc:
@@ -272,6 +431,7 @@ async def chat_completions(
             status="error",
             http_status=exc.status_code,
             error_code=exc.code,
+            cache_status=cache_status,
         )
         raise
     except Exception:
@@ -284,5 +444,6 @@ async def chat_completions(
             status="error",
             http_status=500,
             error_code="internal_error",
+            cache_status=cache_status,
         )
         raise

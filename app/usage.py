@@ -29,6 +29,8 @@ class UsageRecord:
     cost_micro_usd: int = 0
     latency_ms: int | None = None
     time_to_first_chunk_ms: int | None = None
+    cache_status: str | None = None
+    saved_micro_usd: int = 0
 
 
 async def _write(app: FastAPI, record: UsageRecord, window_minutes: int) -> None:

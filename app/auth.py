@@ -30,6 +30,7 @@ class Caller:
     token_window_minutes: int
     monthly_budget_micro_usd: int | None
     fail_open: bool
+    cache_enabled: bool = False
 
     def allows(self, model_id: str) -> bool:
         return self.allowed_models is None or model_id in self.allowed_models
@@ -112,6 +113,7 @@ async def get_caller(
             ),
             monthly_budget_micro_usd=key.monthly_budget_micro_usd,
             fail_open=key.fail_open,
+            cache_enabled=key.cache_enabled,
         )
         expires_at = key.expires_at.timestamp() if key.expires_at else None
 

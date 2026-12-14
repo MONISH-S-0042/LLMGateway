@@ -10,9 +10,10 @@ from sqlalchemy import (
     Integer,
     String,
     false,
+    text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY
-from sqlalchemy.orm import declarative_base, relationship
+from sqlalchemy.orm import Mapped, declarative_base, mapped_column, relationship
 
 Base = declarative_base()
 
@@ -44,6 +45,7 @@ class VirtualKey(Base):
     token_window_minutes = Column(Integer, nullable=True)
     monthly_budget_micro_usd = Column(BigInteger, nullable=True)
     fail_open = Column(Boolean, nullable=False, default=False, server_default=false())
+    cache_enabled: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     expires_at = Column(DateTime(timezone=True), nullable=True)
     revoked_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
@@ -72,6 +74,8 @@ class UsageLog(Base):
     cost_micro_usd = Column(BigInteger, nullable=False, default=0)
     latency_ms = Column(Integer, nullable=True)
     time_to_first_chunk_ms = Column(Integer, nullable=True)
+    cache_status: Mapped[str | None] = mapped_column(String(20))
+    saved_micro_usd: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
 
     __table_args__ = (
         Index("ix_usage_logs_key_created", "key_id", "created_at"),

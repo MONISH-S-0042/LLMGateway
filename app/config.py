@@ -75,6 +75,9 @@ class Settings(BaseSettings):
     breaker_window_seconds: int = Field(default=60, ge=1)
     breaker_cooldown_seconds: int = Field(default=30, ge=1)
 
+    cache_ttl_seconds: int = Field(default=3600, ge=1, le=604800)
+    cache_max_entry_bytes: int = Field(default=262144, ge=1024)
+
     @property
     def database_url(self) -> URL:
         return URL.create(
