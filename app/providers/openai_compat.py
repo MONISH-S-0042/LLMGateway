@@ -49,9 +49,7 @@ class OpenAICompatibleProvider(Provider):
         )
         status = response.status_code
         if status == 429:
-            return ProviderRateLimitError(
-                f"{self.label} rate limit: {_extract_message(response)}"
-            )
+            return ProviderRateLimitError(f"{self.label} rate limit: {_extract_message(response)}")
         if status in (400, 422):
             return InvalidRequestError(_extract_message(response))
         if status in (500, 502, 503, 504):
@@ -78,9 +76,7 @@ class OpenAICompatibleProvider(Provider):
         except httpx.TimeoutException as exc:
             raise ProviderTimeoutError(f"{self.label} did not respond in time") from exc
         except httpx.HTTPError as exc:
-            raise ProviderError(
-                f"Could not reach {self.label}", retryable=True
-            ) from exc
+            raise ProviderError(f"Could not reach {self.label}", retryable=True) from exc
 
         if response.status_code != 200:
             raise self._to_gateway_error(response)
@@ -125,14 +121,10 @@ class OpenAICompatibleProvider(Provider):
                     try:
                         chunk = json.loads(data)
                     except ValueError as exc:
-                        raise ProviderError(
-                            f"{self.label} sent an invalid stream chunk"
-                        ) from exc
+                        raise ProviderError(f"{self.label} sent an invalid stream chunk") from exc
                     chunk["model"] = request.model
                     yield chunk
         except httpx.TimeoutException as exc:
             raise ProviderTimeoutError(f"{self.label} did not respond in time") from exc
         except httpx.HTTPError as exc:
-            raise ProviderError(
-                f"Lost connection to {self.label}", retryable=True
-            ) from exc
+            raise ProviderError(f"Lost connection to {self.label}", retryable=True) from exc

@@ -14,9 +14,7 @@ from app.db.session import get_session
 from app.errors import ConflictError, InvalidRequestError, NotFoundError
 from app.security import generate_key
 
-router = APIRouter(
-    prefix="/admin", dependencies=[Depends(require_admin)], tags=["admin"]
-)
+router = APIRouter(prefix="/admin", dependencies=[Depends(require_admin)], tags=["admin"])
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 MICRO = 1_000_000
@@ -87,9 +85,7 @@ def _to_micro(usd: float) -> int:
 def _check_models(model_ids: list[str] | None, request: Request) -> None:
     for model_id in model_ids or []:
         if model_id not in request.app.state.catalog:
-            raise InvalidRequestError(
-                f"Unknown model '{model_id}'", param="allowed_models"
-            )
+            raise InvalidRequestError(f"Unknown model '{model_id}'", param="allowed_models")
 
 
 def _key_out(key: VirtualKey) -> KeyOut:
@@ -127,9 +123,7 @@ async def create_team(body: TeamCreate, session: SessionDep) -> TeamOut:
         await session.commit()
     except IntegrityError:
         await session.rollback()
-        raise ConflictError(
-            f"Team '{body.name}' already exists", param="name"
-        ) from None
+        raise ConflictError(f"Team '{body.name}' already exists", param="name") from None
     return TeamOut(id=team.id, name=team.name, created_at=team.created_at, key_count=0)
 
 
@@ -137,24 +131,19 @@ async def create_team(body: TeamCreate, session: SessionDep) -> TeamOut:
 async def list_teams(session: SessionDep) -> list[TeamOut]:
     teams = (await session.scalars(select(Team).order_by(Team.id))).all()
     return [
-        TeamOut(id=t.id, name=t.name, created_at=t.created_at, key_count=len(t.keys))
-        for t in teams
+        TeamOut(id=t.id, name=t.name, created_at=t.created_at, key_count=len(t.keys)) for t in teams
     ]
 
 
 @router.post("/keys", status_code=201)
-async def create_key(
-    body: KeyCreate, request: Request, session: SessionDep
-) -> KeyCreated:
+async def create_key(body: KeyCreate, request: Request, session: SessionDep) -> KeyCreated:
     team = await session.get(Team, body.team_id)
     if team is None:
         raise NotFoundError(f"Team {body.team_id} not found", param="team_id")
     _check_models(body.allowed_models, request)
 
     generated = generate_key()
-    expires_at = (
-        _now() + timedelta(days=body.expires_in_days) if body.expires_in_days else None
-    )
+    expires_at = _now() + timedelta(days=body.expires_in_days) if body.expires_in_days else None
     key = VirtualKey(
         team_id=team.id,
         name=body.name,
@@ -165,9 +154,7 @@ async def create_key(
         token_limit=body.token_limit,
         token_window_minutes=body.token_window_minutes,
         monthly_budget_micro_usd=(
-            None
-            if body.monthly_budget_usd is None
-            else _to_micro(body.monthly_budget_usd)
+            None if body.monthly_budget_usd is None else _to_micro(body.monthly_budget_usd)
         ),
         fail_open=body.fail_open,
         expires_at=expires_at,
@@ -187,9 +174,7 @@ async def list_keys(session: SessionDep, team_id: int | None = None) -> list[Key
 
 
 @router.patch("/keys/{key_id}")
-async def update_key(
-    key_id: int, body: KeyUpdate, request: Request, session: SessionDep
-) -> KeyOut:
+async def update_key(key_id: int, body: KeyUpdate, request: Request, session: SessionDep) -> KeyOut:
     key = await session.get(VirtualKey, key_id)
     if key is None:
         raise NotFoundError(f"Key {key_id} not found", param="key_id")

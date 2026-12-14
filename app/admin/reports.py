@@ -11,9 +11,7 @@ from app.db.models import UsageLog
 from app.db.session import get_session
 from app.errors import InvalidRequestError
 
-router = APIRouter(
-    prefix="/admin", dependencies=[Depends(require_admin)], tags=["admin"]
-)
+router = APIRouter(prefix="/admin", dependencies=[Depends(require_admin)], tags=["admin"])
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 GroupBy = Literal["model", "key", "team", "day"]
@@ -48,13 +46,9 @@ class UsageReport(BaseModel):
 def _aggregates():
     return [
         func.count().label("requests"),
-        func.coalesce(
-            func.sum(case((UsageLog.status == "error", 1), else_=0)), 0
-        ).label("errors"),
+        func.coalesce(func.sum(case((UsageLog.status == "error", 1), else_=0)), 0).label("errors"),
         func.coalesce(func.sum(UsageLog.prompt_tokens), 0).label("prompt_tokens"),
-        func.coalesce(func.sum(UsageLog.completion_tokens), 0).label(
-            "completion_tokens"
-        ),
+        func.coalesce(func.sum(UsageLog.completion_tokens), 0).label("completion_tokens"),
         func.coalesce(func.sum(UsageLog.total_tokens), 0).label("total_tokens"),
         COST_SUM.label("cost_micro_usd"),
         func.avg(UsageLog.latency_ms).label("avg_latency_ms"),
@@ -71,9 +65,7 @@ def _stats_fields(row) -> dict:
         "total_tokens": int(row.total_tokens),
         "cost_micro_usd": cost,
         "cost_usd": cost / MICRO,
-        "avg_latency_ms": None
-        if row.avg_latency_ms is None
-        else round(float(row.avg_latency_ms)),
+        "avg_latency_ms": None if row.avg_latency_ms is None else round(float(row.avg_latency_ms)),
     }
 
 
@@ -103,9 +95,7 @@ async def usage_report(
     until: datetime | None = None,
 ) -> UsageReport:
     now = datetime.now(UTC)
-    since = _aware(since) or now.replace(
-        day=1, hour=0, minute=0, second=0, microsecond=0
-    )
+    since = _aware(since) or now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     until = _aware(until) or now
     if since >= until:
         raise InvalidRequestError("'since' must be earlier than 'until'", param="since")

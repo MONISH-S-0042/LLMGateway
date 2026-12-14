@@ -55,9 +55,7 @@ def count_prompt_tokens(messages: list) -> int:
             chars += len(content)
         elif isinstance(content, list):
             chars += sum(
-                len(str(part.get("text", "")))
-                for part in content
-                if isinstance(part, dict)
+                len(str(part.get("text", ""))) for part in content if isinstance(part, dict)
             )
     return max(1, chars // 4)
 
@@ -131,9 +129,7 @@ async def chat_completions(request: Request):
     usage = {
         "prompt_tokens": prompt_tokens,
         "completion_tokens": completion_tokens,
-        "total_tokens": prompt_tokens
-        + completion_tokens
-        + int(state["reasoning_tokens"]),
+        "total_tokens": prompt_tokens + completion_tokens + int(state["reasoning_tokens"]),
     }
     words = ["fake"] * max(1, completion_tokens)
     completion_id = "chatcmpl-" + uuid.uuid4().hex[:12]

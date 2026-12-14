@@ -159,13 +159,19 @@ def test_token_window_default_and_bounds():
 
 
 def test_database_url_escapes_special_characters():
-    settings = make_settings(postgres_password="p@ss/word:1", postgres_host="db", postgres_port=5433)
+    settings = make_settings(
+        postgres_password="p@ss/word:1", postgres_host="db", postgres_port=5433
+    )
     rendered = settings.database_url.render_as_string(hide_password=False)
     assert "p@ss/word:1" not in rendered  # the raw password would break the URL
     url = make_url(rendered)  # parsing it back must give every part unchanged
     assert url.password == "p@ss/word:1"
     assert (url.drivername, url.username, url.host, url.port, url.database) == (
-        "postgresql+asyncpg", "u", "db", 5433, "d",
+        "postgresql+asyncpg",
+        "u",
+        "db",
+        5433,
+        "d",
     )
 
 

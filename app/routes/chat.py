@@ -31,9 +31,7 @@ def _sse(payload: dict) -> bytes:
 
 def _error_event(exc: GatewayError) -> bytes:
     body = ErrorResponse(
-        error=ErrorBody(
-            message=exc.message, type=exc.error_type, param=exc.param, code=exc.code
-        )
+        error=ErrorBody(message=exc.message, type=exc.error_type, param=exc.param, code=exc.code)
     )
     return _sse(body.model_dump())
 
@@ -47,9 +45,7 @@ def _retry_settings() -> dict:
     }
 
 
-def _candidates(
-    request: Request, caller: Caller, entry: ModelEntry
-) -> list[ModelEntry]:
+def _candidates(request: Request, caller: Caller, entry: ModelEntry) -> list[ModelEntry]:
     catalog = request.app.state.catalog
     providers = request.app.state.providers
     chain = [entry]
@@ -221,16 +217,12 @@ async def chat_completions(
                     **_retry_settings(),
                 )
 
-            served, result = await with_fallbacks(
-                candidates, attempt, request.app.state.breaker
-            )
+            served, result = await with_fallbacks(candidates, attempt, request.app.state.breaker)
             headers = {**rate_headers, **_fallback_headers(entry, served)}
             used = (result.usage.total_tokens or 0) if result.usage else 0
             if quota_info:
                 headers.update(
-                    QuotaInfo(
-                        quota_info.limit, max(0, quota_info.remaining - used)
-                    ).headers()
+                    QuotaInfo(quota_info.limit, max(0, quota_info.remaining - used)).headers()
                 )
             response.headers.update(headers)
             _log(

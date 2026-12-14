@@ -17,7 +17,6 @@ async def list_models(request: Request, caller: CallerDep) -> ModelList:
     data += [
         ModelObject(id=alias.name, owned_by="gateway")
         for alias in state.aliases.values()
-        if state.catalog[alias.default].provider in state.providers
-        and caller.allows(alias.default)
+        if state.catalog[alias.default].provider in state.providers and caller.allows(alias.default)
     ]
     return ModelList(data=data)

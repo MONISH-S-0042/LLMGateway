@@ -63,9 +63,7 @@ async def invalidate_caller(redis: Redis, key_hash: str) -> None:
     try:
         await redis.delete(_cache_key(key_hash))
     except (RedisError, OSError) as exc:
-        logger.warning(
-            "Could not clear cached auth entry; it will expire on its own: %s", exc
-        )
+        logger.warning("Could not clear cached auth entry; it will expire on its own: %s", exc)
 
 
 async def get_caller(
@@ -92,9 +90,7 @@ async def get_caller(
                 return cached
 
     async with request.app.state.session_factory() as session:
-        key = await session.scalar(
-            select(VirtualKey).where(VirtualKey.key_hash == key_hash)
-        )
+        key = await session.scalar(select(VirtualKey).where(VirtualKey.key_hash == key_hash))
         now = datetime.now(UTC)
         if (
             key is None

@@ -32,9 +32,7 @@ class UsageRecord:
 
 
 async def _write(app: FastAPI, record: UsageRecord, window_minutes: int) -> None:
-    tokens = record.total_tokens or (record.prompt_tokens or 0) + (
-        record.completion_tokens or 0
-    )
+    tokens = record.total_tokens or (record.prompt_tokens or 0) + (record.completion_tokens or 0)
     try:
         await record_consumption(
             app.state.redis,
@@ -52,9 +50,7 @@ async def _write(app: FastAPI, record: UsageRecord, window_minutes: int) -> None
             session.add(UsageLog(**asdict(record)))
             await session.commit()
     except Exception:
-        logger.exception(
-            "Failed to write usage record for request %s", record.request_id
-        )
+        logger.exception("Failed to write usage record for request %s", record.request_id)
 
 
 def record_usage(app: FastAPI, record: UsageRecord, window_minutes: int) -> None:

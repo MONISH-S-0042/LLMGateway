@@ -32,9 +32,7 @@ async def lifespan(app: FastAPI):
 
     for entry in catalog.values():
         if entry.input_usd_per_million == 0 and entry.output_usd_per_million == 0:
-            logger.warning(
-                "Model %s has no price set; its cost will be recorded as 0", entry.id
-            )
+            logger.warning("Model %s has no price set; its cost will be recorded as 0", entry.id)
 
     app.state.background_tasks = set()
     engine = make_engine(settings.database_url)
@@ -58,15 +56,11 @@ async def lifespan(app: FastAPI):
     app.state.redis = redis_client
 
     try:
-        async with httpx.AsyncClient(
-            timeout=settings.request_timeout_seconds
-        ) as client:
+        async with httpx.AsyncClient(timeout=settings.request_timeout_seconds) as client:
             app.state.catalog = catalog
             app.state.aliases = aliases
             providers = {
-                "groq": GroqProvider(
-                    client, settings.groq_api_key, settings.groq_base_url
-                ),
+                "groq": GroqProvider(client, settings.groq_api_key, settings.groq_base_url),
             }
             if settings.gemini_api_key:
                 providers["gemini"] = GeminiProvider(

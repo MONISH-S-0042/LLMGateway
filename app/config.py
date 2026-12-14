@@ -121,7 +121,5 @@ def load_aliases(path: Path, model_ids: set[str]) -> list[AliasEntry]:
             raise ValueError(f"alias '{alias.name}' has the same name as a model")
         for target in [alias.default, *(rule.use for rule in alias.rules)]:
             if target not in model_ids:
-                raise ValueError(
-                    f"alias '{alias.name}' points to unknown model '{target}'"
-                )
+                raise ValueError(f"alias '{alias.name}' points to unknown model '{target}'")
     return aliases

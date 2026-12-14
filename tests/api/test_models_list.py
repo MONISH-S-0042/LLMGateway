@@ -15,20 +15,30 @@ async def test_an_unrestricted_key_sees_every_model_and_alias(gw):
     body = response.json()
     assert body["object"] == "list"
     assert [m["id"] for m in body["data"]] == [
-        "groq/fast", "groq/smart", "gemini/lite", "gemini/big", "fast", "auto",
+        "groq/fast",
+        "groq/smart",
+        "gemini/lite",
+        "gemini/big",
+        "fast",
+        "auto",
     ]
     owners = {m["id"]: m["owned_by"] for m in body["data"]}
     assert owners["groq/fast"] == "groq"
     assert owners["gemini/big"] == "gemini"
     assert owners["auto"] == "gateway"
     assert body["data"][0] == {
-        "id": "groq/fast", "object": "model", "created": 0, "owned_by": "groq",
+        "id": "groq/fast",
+        "object": "model",
+        "created": 0,
+        "owned_by": "groq",
     }
 
 
 async def test_a_restricted_key_sees_only_its_models_and_the_aliases_it_can_use(gw):
     only_smart = await gw.create_key(allowed_models=["groq/smart"])
-    assert await listed_ids(gw, only_smart["key"]) == ["groq/smart"]  # both aliases default to groq/fast
+    assert await listed_ids(gw, only_smart["key"]) == [
+        "groq/smart"
+    ]  # both aliases default to groq/fast
 
     only_fast = await gw.create_key(allowed_models=["groq/fast"], name="second")
     assert await listed_ids(gw, only_fast["key"]) == ["groq/fast", "fast", "auto"]

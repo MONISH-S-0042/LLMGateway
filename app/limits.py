@@ -50,9 +50,7 @@ class QuotaInfo:
 
 def _allow_if_fail_open(caller: Caller, exc: Exception) -> None:
     if caller.fail_open:
-        logger.warning(
-            "Redis unavailable, allowing request for key %s: %s", caller.key_id, exc
-        )
+        logger.warning("Redis unavailable, allowing request for key %s: %s", caller.key_id, exc)
         return
     raise LimitsUnavailableError("Rate limiting is temporarily unavailable") from exc
 
@@ -138,13 +136,9 @@ async def check_token_quota(redis: Redis, caller: Caller) -> QuotaInfo | None:
         return None
 
     used = sum(int(v) for v in values if v is not None)
-    info = QuotaInfo(
-        limit=caller.token_limit, remaining=max(0, caller.token_limit - used)
-    )
+    info = QuotaInfo(limit=caller.token_limit, remaining=max(0, caller.token_limit - used))
     if used >= caller.token_limit:
-        oldest = next(
-            (first + i for i, v in enumerate(values) if v is not None), current
-        )
+        oldest = next((first + i for i, v in enumerate(values) if v is not None), current)
         retry_after = max(1, int((oldest + num_buckets) * bucket_seconds - now))
         raise RateLimitError(
             f"Token quota of {caller.token_limit} tokens per "
@@ -159,9 +153,7 @@ def _month_key(key_id: int, now: datetime) -> str:
     return f"budget:{key_id}:{now:%Y-%m}"
 
 
-async def _spent_in_postgres(
-    session_factory: SessionFactory, key_id: int, now: datetime
-) -> int:
+async def _spent_in_postgres(session_factory: SessionFactory, key_id: int, now: datetime) -> int:
     month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     async with session_factory() as session:
         total = await session.scalar(
@@ -182,9 +174,7 @@ async def _ensure_month_counter(
     return key
 
 
-async def check_budget(
-    redis: Redis, session_factory: SessionFactory, caller: Caller
-) -> None:
+async def check_budget(redis: Redis, session_factory: SessionFactory, caller: Caller) -> None:
     if caller.monthly_budget_micro_usd is None:
         return
 

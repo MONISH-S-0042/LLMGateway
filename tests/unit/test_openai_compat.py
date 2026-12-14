@@ -75,7 +75,9 @@ def sse_body(*chunks, done=True):
 
 
 def stream_response(*chunks):
-    return httpx.Response(200, content=sse_body(*chunks), headers={"content-type": "text/event-stream"})
+    return httpx.Response(
+        200, content=sse_body(*chunks), headers={"content-type": "text/event-stream"}
+    )
 
 
 def make_request(**extra):
@@ -252,7 +254,9 @@ async def test_stream_yields_chunks_with_the_gateway_model_name(make_provider):
 
 async def test_stream_asks_for_usage_unless_the_client_chose_otherwise(make_provider):
     upstream = Upstream(stream_response(CHUNK1))
-    await collect(make_provider(upstream).chat_completion_stream(make_request(stream=True), UPSTREAM))
+    await collect(
+        make_provider(upstream).chat_completion_stream(make_request(stream=True), UPSTREAM)
+    )
     assert upstream.sent["stream_options"] == {"include_usage": True}
 
     upstream = Upstream(stream_response(CHUNK1))

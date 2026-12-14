@@ -40,8 +40,7 @@ def describe(body: ChatCompletionRequest) -> RequestFeatures:
 
 def _matches(rule: AliasRule, features: RequestFeatures) -> bool:
     checks = [
-        rule.prompt_tokens_over is None
-        or features.prompt_tokens > rule.prompt_tokens_over,
+        rule.prompt_tokens_over is None or features.prompt_tokens > rule.prompt_tokens_over,
         rule.has_images is None or rule.has_images == features.has_images,
         rule.has_tools is None or rule.has_tools == features.has_tools,
         rule.wants_json is None or rule.wants_json == features.wants_json,
@@ -63,15 +62,11 @@ def resolve_model(
             raise ModelNotFoundError(f"Model '{body.model}' not found", param="model")
         caller.check_model(entry.id)
         if entry.provider not in providers:
-            raise ModelNotFoundError(
-                f"Model '{body.model}' is not available", param="model"
-            )
+            raise ModelNotFoundError(f"Model '{body.model}' is not available", param="model")
         return entry
 
     features = describe(body)
-    preferred = [rule.use for rule in alias.rules if _matches(rule, features)] + [
-        alias.default
-    ]
+    preferred = [rule.use for rule in alias.rules if _matches(rule, features)] + [alias.default]
     blocked = False
     for model_id in preferred:
         entry = catalog[model_id]
@@ -85,6 +80,4 @@ def resolve_model(
         raise PermissionDeniedError(
             f"This API key cannot use any model behind '{alias.name}'", param="model"
         )
-    raise ModelNotFoundError(
-        f"No model is currently available for '{alias.name}'", param="model"
-    )
+    raise ModelNotFoundError(f"No model is currently available for '{alias.name}'", param="model")

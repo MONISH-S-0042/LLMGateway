@@ -48,7 +48,16 @@ def test_unknown_fields_are_kept_and_forwarded():
         {"max_completion_tokens": 0},
         {"n": 0},
     ],
-    ids=["no-messages", "bad-role", "temp-low", "temp-high", "top-p", "max-tokens", "max-completion", "n"],
+    ids=[
+        "no-messages",
+        "bad-role",
+        "temp-low",
+        "temp-high",
+        "top-p",
+        "max-tokens",
+        "max-completion",
+        "n",
+    ],
 )
 def test_invalid_requests_are_rejected(bad):
     fields = {"model": "m", "messages": MESSAGES} | bad  # the bad value replaces or adds a field
@@ -61,7 +70,9 @@ def test_a_request_needs_a_model():
         ChatCompletionRequest(messages=MESSAGES)
 
 
-@pytest.mark.parametrize("field", [{"temperature": 0}, {"temperature": 2}, {"top_p": 0}, {"top_p": 1}])
+@pytest.mark.parametrize(
+    "field", [{"temperature": 0}, {"temperature": 2}, {"top_p": 0}, {"top_p": 1}]
+)
 def test_boundary_values_are_accepted(field):
     ChatCompletionRequest(model="m", messages=MESSAGES, **field)
 
@@ -116,7 +127,11 @@ def test_a_realistic_response_parses():
             "choices": [
                 {
                     "index": 0,
-                    "message": {"role": "assistant", "content": "Hello!", "reasoning": "thinking..."},
+                    "message": {
+                        "role": "assistant",
+                        "content": "Hello!",
+                        "reasoning": "thinking...",
+                    },
                     "finish_reason": "stop",
                 }
             ],
@@ -131,7 +146,12 @@ def test_a_realistic_response_parses():
 
 def test_a_response_without_usage_or_finish_reason_is_fine():
     response = ChatCompletionResponse.model_validate(
-        {"id": "x", "created": 1, "model": "m", "choices": [{"index": 0, "message": {"content": None}}]}
+        {
+            "id": "x",
+            "created": 1,
+            "model": "m",
+            "choices": [{"index": 0, "message": {"content": None}}],
+        }
     )
     assert response.usage is None
     assert response.choices[0].finish_reason is None

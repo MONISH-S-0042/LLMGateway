@@ -1,6 +1,6 @@
 # tests/api/test_admin.py
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -131,7 +131,7 @@ async def test_create_key_with_every_option(gw):
     assert created["monthly_budget_micro_usd"] == 5_000_000
     assert created["monthly_budget_usd"] == 5.0
     assert created["fail_open"] is True
-    remaining = datetime.fromisoformat(created["expires_at"]) - datetime.now(timezone.utc)
+    remaining = datetime.fromisoformat(created["expires_at"]) - datetime.now(UTC)
     assert timedelta(days=29, hours=23) < remaining < timedelta(days=30, minutes=1)
 
 
@@ -249,7 +249,9 @@ async def test_patch_can_change_models_window_and_fail_open(gw):
 
 async def test_patch_ignores_fields_it_does_not_know(gw):
     created = await gw.create_key(rpm_limit=5)
-    response = await patch(gw, created["id"], {"key_hash": "evil", "revoked_at": None, "rpm_limit": 6})
+    response = await patch(
+        gw, created["id"], {"key_hash": "evil", "revoked_at": None, "rpm_limit": 6}
+    )
     assert response.status_code == 200
     row = await gw.row("select key_hash from virtual_keys where id = :id", id=created["id"])
     assert row["key_hash"] == hash_key(created["key"])  # the hash cannot be changed through the API
@@ -296,6 +298,7 @@ async def test_revoke(gw):
 async def test_revoking_a_missing_key_is_not_found(gw):
     response = await gw.client.post("/admin/keys/999/revoke", headers=ADMIN)
     assert response.status_code == 404
+
 
 async def test_a_revoked_key_cannot_be_patched(gw):
     created = await gw.create_key(rpm_limit=5)

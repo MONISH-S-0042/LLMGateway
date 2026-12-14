@@ -13,7 +13,5 @@ def cost_micro_usd(
     completion = completion_tokens or 0
     if total_tokens is not None:
         completion = max(completion, total_tokens - prompt)
-    micro = (
-        prompt * entry.input_usd_per_million + completion * entry.output_usd_per_million
-    )
+    micro = prompt * entry.input_usd_per_million + completion * entry.output_usd_per_million
     return math.ceil(round(micro, 6))

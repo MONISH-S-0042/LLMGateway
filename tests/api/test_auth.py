@@ -88,4 +88,8 @@ async def test_a_restricted_key_is_refused_other_models_and_the_attempt_is_logge
 
     [row] = await gw.usage_rows()
     assert (row.status, row.http_status, row.error_code) == ("error", 403, "permission_denied")
-    assert (row.key_id, row.model, row.requested_model) == (created["id"], "groq/smart", "groq/smart")
+    assert (row.key_id, row.model, row.requested_model) == (
+        created["id"],
+        "groq/smart",
+        "groq/smart",
+    )

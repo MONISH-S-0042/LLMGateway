@@ -1,6 +1,6 @@
 # tests/unit/test_limits_math.py
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from redis.exceptions import ConnectionError as RedisConnectionError
@@ -20,9 +20,16 @@ from app.limits import (
 
 def make_caller(**overrides) -> Caller:
     values = {
-        "key_id": 7, "key_name": "k", "team_id": 1, "team_name": "t",
-        "allowed_models": None, "rpm_limit": None, "token_limit": None,
-        "token_window_minutes": 360, "monthly_budget_micro_usd": None, "fail_open": False,
+        "key_id": 7,
+        "key_name": "k",
+        "team_id": 1,
+        "team_name": "t",
+        "allowed_models": None,
+        "rpm_limit": None,
+        "token_limit": None,
+        "token_window_minutes": 360,
+        "monthly_budget_micro_usd": None,
+        "fail_open": False,
     }
     values.update(overrides)
     return Caller(**values)
@@ -54,7 +61,9 @@ def test_layout_always_covers_the_window_with_at_most_60_buckets():
         bucket_minutes = bucket_seconds // 60
         assert num_buckets <= 60  # memory per key stays small
         assert bucket_minutes * num_buckets >= window  # the whole window is covered
-        assert bucket_minutes * num_buckets - window < bucket_minutes  # by less than one bucket extra
+        assert (
+            bucket_minutes * num_buckets - window < bucket_minutes
+        )  # by less than one bucket extra
 
 
 # ---------- headers and keys ----------
@@ -77,8 +86,8 @@ def test_token_quota_headers():
 
 
 def test_month_key_changes_with_the_month():
-    december = datetime(2026, 12, 31, 23, 59, tzinfo=timezone.utc)
-    january = datetime(2027, 1, 1, 0, 1, tzinfo=timezone.utc)
+    december = datetime(2026, 12, 31, 23, 59, tzinfo=UTC)
+    january = datetime(2027, 1, 1, 0, 1, tzinfo=UTC)
     assert _month_key(3, december) == "budget:3:2026-12"
     assert _month_key(3, january) == "budget:3:2027-01"  # a new key means a fresh counter
     assert _month_key(4, december) != _month_key(3, december)  # keys do not share counters
@@ -109,7 +118,9 @@ class BrokenRedis:
 CHECKS = [
     pytest.param(lambda r, c: check_request_limit(r, c), {"rpm_limit": 5}, id="request-limit"),
     pytest.param(lambda r, c: check_token_quota(r, c), {"token_limit": 1000}, id="token-quota"),
-    pytest.param(lambda r, c: check_budget(r, None, c), {"monthly_budget_micro_usd": 500}, id="budget"),
+    pytest.param(
+        lambda r, c: check_budget(r, None, c), {"monthly_budget_micro_usd": 500}, id="budget"
+    ),
 ]
 
 

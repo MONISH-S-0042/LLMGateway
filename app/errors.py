@@ -115,12 +115,8 @@ def _error_response(
     code: str | None = None,
     headers: dict[str, str] | None = None,
 ) -> JSONResponse:
-    body = ErrorResponse(
-        error=ErrorBody(message=message, type=error_type, param=param, code=code)
-    )
-    return JSONResponse(
-        status_code=status_code, content=body.model_dump(), headers=headers
-    )
+    body = ErrorResponse(error=ErrorBody(message=message, type=error_type, param=param, code=code))
+    return JSONResponse(status_code=status_code, content=body.model_dump(), headers=headers)
 
 
 async def gateway_error_handler(request: Request, exc: GatewayError) -> JSONResponse:
@@ -129,21 +125,15 @@ async def gateway_error_handler(request: Request, exc: GatewayError) -> JSONResp
     )
 
 
-async def validation_error_handler(
-    request: Request, exc: RequestValidationError
-) -> JSONResponse:
+async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
     first = exc.errors()[0]
     location = ".".join(str(part) for part in first["loc"] if part != "body")
     message = f"{location}: {first['msg']}" if location else first["msg"]
-    return _error_response(
-        400, message, "invalid_request_error", param=location or None
-    )
+    return _error_response(400, message, "invalid_request_error", param=location or None)
 
 
 async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
-    return _error_response(
-        500, "Internal server error", "api_error", code="internal_error"
-    )
+    return _error_response(500, "Internal server error", "api_error", code="internal_error")
 
 
 def register_error_handlers(app: FastAPI) -> None:

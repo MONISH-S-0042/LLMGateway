@@ -17,6 +17,7 @@ os.environ["RETRY_MAX_DELAY_SECONDS"] = "0.005"
 os.environ["AUTH_CACHE_TTL_SECONDS"] = "0"  # no auth caching, so tests see changes at once
 os.environ["MODELS_FILE"] = str(Path(__file__).parent / "models.test.toml")
 
+
 def pytest_sessionstart(session):
     from app.config import get_settings
 
