@@ -2,10 +2,12 @@ import json
 import time
 from collections.abc import AsyncIterator
 from contextlib import aclosing
+from dataclasses import dataclass
 
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import StreamingResponse
 
+from app import idempotency
 from app.auth import Caller, CallerDep
 from app.cache import (
     StreamRecorder,
@@ -16,9 +18,10 @@ from app.cache import (
     response_entry,
     store_later,
 )
-from app.config import ModelEntry, get_settings
+from app.coalesce import Slot
+from app.config import ModelEntry, Settings, get_settings
 from app.costs import cost_micro_usd
-from app.errors import GatewayError
+from app.errors import ConflictError, GatewayError, InvalidRequestError
 from app.limits import QuotaInfo, check_budget, check_request_limit, check_token_quota
 from app.resilience import call_with_retries, open_stream_with_retries, with_fallbacks
 from app.routing import resolve_model
@@ -32,6 +35,13 @@ from app.schemas import (
 from app.usage import UsageRecord, record_usage
 
 router = APIRouter()
+
+
+@dataclass
+class _Idem:
+    rkey: str
+    fingerprint: str
+    done: bool = False
 
 
 def _sse(payload: dict) -> bytes:
@@ -83,7 +93,7 @@ def _cache_headers(cache_status: str | None, cached: dict | None = None) -> dict
     if cache_status is None:
         return {}
     headers = {"X-Gateway-Cache": cache_status}
-    if cache_status == "hit" and cached is not None:
+    if cache_status in ("hit", "coalesced") and cached is not None:
         headers["Age"] = str(age_seconds(cached))
     return headers
 
@@ -101,6 +111,39 @@ def _cached_response(
         return ChatCompletionResponse.model_validate(cached.get("body"))
     except ValueError:
         return None
+
+
+def _replayed_response(record: dict) -> tuple[ChatCompletionResponse, dict[str, str]] | None:
+    try:
+        parsed = ChatCompletionResponse.model_validate(record.get("body"))
+    except ValueError:
+        return None
+    stored = record.get("headers")
+    headers = {str(k): str(v) for k, v in stored.items()} if isinstance(stored, dict) else {}
+    return parsed, headers
+
+
+async def _finish_idempotency(
+    redis,
+    idem: _Idem | None,
+    body: dict,
+    headers: dict[str, str],
+    cost: int,
+    settings: Settings,
+) -> None:
+    if idem is None:
+        return
+    await idempotency.complete(
+        redis,
+        idem.rkey,
+        idem.fingerprint,
+        body,
+        headers,
+        cost,
+        settings.idempotency_ttl_seconds,
+        settings.cache_max_entry_bytes,
+    )
+    idem.done = True
 
 
 def _log(
@@ -172,6 +215,7 @@ class _StreamTracker:
         self.error_code: str | None = None
         self.recorder: StreamRecorder | None = None
         self.cache_key: str | None = None
+        self.slot: Slot | None = None
 
     def on_chunk(self, chunk: dict) -> None:
         if self.first_chunk_ms is None:
@@ -196,6 +240,7 @@ class _StreamTracker:
             time_to_first_chunk_ms=self.first_chunk_ms,
             cache_status=self.cache_status,
         )
+        stored = None
         if self.recorder is not None and self.cache_key is not None and self.status == "success":
             stored = self.recorder.entry(
                 model=self.entry.id,
@@ -212,6 +257,9 @@ class _StreamTracker:
                     s.cache_ttl_seconds,
                     s.cache_max_entry_bytes,
                 )
+        if self.slot is not None:  # tell the waiting identical requests, entry or not
+            self.request.app.state.inflight.release(self.slot, stored)
+            self.slot = None
         self.recorder = None  # let go of the collected chunks
 
 
@@ -242,6 +290,7 @@ async def _replay_stream(
     started: float,
     chunks: list[dict],
     saved_micro_usd: int,
+    cache_status: str,
 ) -> AsyncIterator[bytes]:
     status = "client_disconnected"
     first_chunk_ms: int | None = None
@@ -261,7 +310,7 @@ async def _replay_stream(
             status=status,
             http_status=200,
             time_to_first_chunk_ms=first_chunk_ms,
-            cache_status="hit",
+            cache_status=cache_status,
             saved_micro_usd=saved_micro_usd if status == "success" else 0,
         )
     yield b"data: [DONE]\n\n"
@@ -275,12 +324,15 @@ async def chat_completions(
     caller: CallerDep,
 ) -> ChatCompletionResponse | StreamingResponse:
     started = time.perf_counter()
+    redis = request.app.state.redis
+    inflight = request.app.state.inflight
+    settings = get_settings()
     entry: ModelEntry | None = None
     cache_status: str | None = None
+    slot: Slot | None = None
+    idem: _Idem | None = None
     try:
-        redis = request.app.state.redis
         providers = request.app.state.providers
-        settings = get_settings()
         rate_info = await check_request_limit(redis, caller)
 
         entry = resolve_model(
@@ -299,19 +351,33 @@ async def chat_completions(
             **(quota_info.headers() if quota_info else {}),
         }
 
-        key: str | None = None
-        cache_mode = decide(caller.cache_enabled, body, request.headers.get("x-gateway-cache"))
-        if cache_mode == "bypass":
-            cache_status = "bypass"
-        elif cache_mode == "use":
-            key = cache_key(caller.team_id, entry.id, body)
-            cached = await get_entry(redis, key)
-            hit = _cached_response(cached, body.stream)
-            if hit is not None and cached is not None:
-                hit_headers = {**rate_headers, **_cache_headers("hit", cached)}
-                saved = int(cached.get("cost_micro_usd") or 0)
-                if isinstance(hit, ChatCompletionResponse):
-                    response.headers.update(hit_headers)
+        # --- idempotency: a retry of the same attempt gets the first result back ---
+        idem_header = idempotency.read_header(request.headers.get(idempotency.HEADER))
+        if idem_header is not None:
+            if body.stream:
+                raise InvalidRequestError(
+                    "Idempotency-Key is not supported for streamed requests yet", param="stream"
+                )
+            rkey = idempotency.redis_key(caller.key_id, idem_header)
+            fp = idempotency.fingerprint(body)
+            state, record = await idempotency.claim(redis, rkey, fp)
+            if state == "mismatch":
+                raise InvalidRequestError(
+                    "This Idempotency-Key was already used with a different request",
+                    param="Idempotency-Key",
+                )
+            if state == "in_progress":
+                raise ConflictError(
+                    "A request with this Idempotency-Key is still being processed; retry shortly",
+                    param="Idempotency-Key",
+                )
+            if state == "replay" and record is not None:
+                replayed = _replayed_response(record)
+                if replayed is not None:
+                    result, stored_headers = replayed
+                    response.headers.update(
+                        {**rate_headers, **stored_headers, "Idempotent-Replayed": "true"}
+                    )
                     _log(
                         request,
                         caller,
@@ -320,20 +386,63 @@ async def chat_completions(
                         started,
                         status="success",
                         http_status=200,
-                        cache_status="hit",
-                        saved_micro_usd=saved,
+                        cache_status="idempotent-replay",
+                        saved_micro_usd=int(record.get("cost_micro_usd") or 0),
                     )
-                    return hit
-                return StreamingResponse(
-                    _replay_stream(request, caller, body, entry, started, hit, saved),
-                    media_type="text/event-stream",
-                    headers={
-                        "Cache-Control": "no-cache",
-                        "X-Accel-Buffering": "no",
-                        **hit_headers,
-                    },
+                    return result
+            if state == "claimed":
+                idem = _Idem(rkey, fp)
+
+        # --- exact cache, then coalescing ---
+        key: str | None = None
+        cached: dict | None = None
+        hit: ChatCompletionResponse | list[dict] | None = None
+        hit_status = "hit"
+        cache_mode = decide(caller.cache_enabled, body, request.headers.get("x-gateway-cache"))
+        if cache_mode == "bypass":
+            cache_status = "bypass"
+        elif cache_mode == "use":
+            key = cache_key(caller.team_id, entry.id, body)
+            cached = await get_entry(redis, key)
+            hit = _cached_response(cached, body.stream)
+            if hit is None:
+                is_leader, joined = inflight.join(key)
+                if is_leader:
+                    slot = joined
+                else:  # an identical request is running right now: wait for its answer
+                    cached = await inflight.wait(joined, settings.coalesce_wait_seconds)
+                    hit = _cached_response(cached, body.stream)
+                    hit_status = "coalesced"
+            if hit is None:
+                cache_status = "miss"
+
+        if hit is not None and cached is not None:
+            hit_headers = {**rate_headers, **_cache_headers(hit_status, cached)}
+            saved = int(cached.get("cost_micro_usd") or 0)
+            if isinstance(hit, ChatCompletionResponse):
+                response.headers.update(hit_headers)
+                _log(
+                    request,
+                    caller,
+                    body,
+                    entry,
+                    started,
+                    status="success",
+                    http_status=200,
+                    cache_status=hit_status,
+                    saved_micro_usd=saved,
                 )
-            cache_status = "miss"
+                await _finish_idempotency(redis, idem, hit.model_dump(mode="json"), {}, 0, settings)
+                return hit
+            return StreamingResponse(
+                _replay_stream(request, caller, body, entry, started, hit, saved, hit_status),
+                media_type="text/event-stream",
+                headers={
+                    "Cache-Control": "no-cache",
+                    "X-Accel-Buffering": "no",
+                    **hit_headers,
+                },
+            )
 
         candidates = _candidates(request, caller, entry)
 
@@ -374,9 +483,11 @@ async def chat_completions(
                 usage=result.usage,
                 cache_status=cache_status,
             )
-            if key is not None and served.id == entry.id:
+            dumped = result.model_dump(mode="json") if (key or idem) else None
+            stored = None
+            if key is not None and dumped is not None and served.id == entry.id:
                 stored = response_entry(
-                    result.model_dump(mode="json"),
+                    dumped,
                     model=served.id,
                     provider=served.provider,
                     upstream_model=served.upstream_model,
@@ -390,6 +501,13 @@ async def chat_completions(
                         settings.cache_ttl_seconds,
                         settings.cache_max_entry_bytes,
                     )
+            if slot is not None:  # wake the waiting identical requests
+                inflight.release(slot, stored)
+                slot = None
+            if dumped is not None:
+                await _finish_idempotency(
+                    redis, idem, dumped, _fallback_headers(entry, served), cost, settings
+                )
             return result
 
         async def open_stream(candidate: ModelEntry):
@@ -409,6 +527,7 @@ async def chat_completions(
         if key is not None and served.id == entry.id:
             tracker.recorder = StreamRecorder(settings.cache_max_entry_bytes)
             tracker.cache_key = key
+        tracker.slot, slot = slot, None  # the tracker releases it when the stream ends
         tracker.on_chunk(first)
         return StreamingResponse(
             _event_stream(first, stream, tracker),
@@ -447,3 +566,8 @@ async def chat_completions(
             cache_status=cache_status,
         )
         raise
+    finally:
+        if slot is not None:  # whatever went wrong, never leave followers waiting
+            inflight.release(slot, None)
+        if idem is not None and not idem.done:  # the attempt failed: let a retry run for real
+            await idempotency.abandon(redis, idem.rkey)

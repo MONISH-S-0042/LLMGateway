@@ -11,6 +11,7 @@ from sqlalchemy import text
 from app.admin import reports as admin_reports
 from app.admin import routes as admin_routes
 from app.breaker import CircuitBreaker
+from app.coalesce import Inflight
 from app.config import get_settings, load_aliases, load_models
 from app.db.models import Base
 from app.db.session import make_engine, make_session_factory
@@ -47,6 +48,7 @@ async def lifespan(app: FastAPI):
         window_seconds=settings.breaker_window_seconds,
         cooldown_seconds=settings.breaker_cooldown_seconds,
     )
+    app.state.inflight = Inflight(get_settings().coalesce_wait_seconds)
     try:
         await redis_client.ping()
     except (RedisError, OSError):
