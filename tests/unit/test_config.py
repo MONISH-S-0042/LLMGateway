@@ -4,7 +4,7 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy.engine import make_url
 
-from app.config import Settings, get_settings, load_aliases, load_models
+from app.config import ROOT_DIR, Settings, load_aliases, load_models
 
 MODEL_X = '[[models]]\nid = "x"\nprovider = "groq"\nupstream_model = "x"\n'
 MODEL_Y = '[[models]]\nid = "y"\nprovider = "gemini"\nupstream_model = "y"\n'
@@ -23,7 +23,7 @@ def write(tmp_path, text):
 
 
 def test_the_real_models_file_is_valid():
-    path = get_settings().models_file
+    path = ROOT_DIR / "models.toml"
     models = load_models(path)
     ids = {model.id for model in models}
     assert len(ids) == len(models)  # no duplicates
