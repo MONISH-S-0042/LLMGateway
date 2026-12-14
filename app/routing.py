@@ -41,7 +41,7 @@ def describe(body: ChatCompletionRequest) -> RequestFeatures:
 def _matches(rule: AliasRule, features: RequestFeatures) -> bool:
     checks = [
         rule.prompt_tokens_over is None
-        or features.prompt_tokens >= rule.prompt_tokens_over,
+        or features.prompt_tokens > rule.prompt_tokens_over,
         rule.has_images is None or rule.has_images == features.has_images,
         rule.has_tools is None or rule.has_tools == features.has_tools,
         rule.wants_json is None or rule.wants_json == features.wants_json,
