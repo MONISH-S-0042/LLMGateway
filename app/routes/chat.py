@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import StreamingResponse
 
-from app import idempotency
+from app import idempotency, metrics
 from app.auth import Caller, CallerDep
 from app.cache import (
     StreamRecorder,
@@ -164,7 +164,8 @@ def _log(
     prompt = usage.prompt_tokens if usage else None
     completion = usage.completion_tokens if usage else None
     total = usage.total_tokens if usage else None
-    cost = cost_micro_usd(entry, prompt, completion, total) if entry and usage else 0
+    cached = usage.cached_tokens if usage else 0
+    cost = cost_micro_usd(entry, prompt, completion, total, cached) if entry and usage else 0
     record_usage(
         request.app,
         UsageRecord(
@@ -183,6 +184,7 @@ def _log(
             completion_tokens=completion,
             total_tokens=total,
             cost_micro_usd=cost,
+            cached_prompt_tokens=cached,
             latency_ms=int((time.perf_counter() - started) * 1000),
             time_to_first_chunk_ms=time_to_first_chunk_ms,
             cache_status=cache_status,
@@ -461,6 +463,8 @@ async def chat_completions(
                 )
 
             served, result = await with_fallbacks(candidates, attempt, request.app.state.breaker)
+            if served.id != entry.id:
+                metrics.FALLBACKS.labels(entry.id, served.id).inc()
             headers = {
                 **rate_headers,
                 **_fallback_headers(entry, served),
@@ -523,6 +527,8 @@ async def chat_completions(
         served, (stream, first) = await with_fallbacks(
             candidates, open_stream, request.app.state.breaker
         )
+        if served.id != entry.id:
+            metrics.FALLBACKS.labels(entry.id, served.id).inc()
         tracker = _StreamTracker(request, caller, body, served, started, cache_status)
         if key is not None and served.id == entry.id:
             tracker.recorder = StreamRecorder(settings.cache_max_entry_bytes)

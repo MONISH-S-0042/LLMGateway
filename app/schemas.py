@@ -38,6 +38,17 @@ class Usage(_OpenModel):
     completion_tokens: int | None = None
     total_tokens: int | None = None
 
+    @property
+    def cached_tokens(self) -> int:
+        # how many prompt tokens the provider says it served from its own prompt cache
+        details = (self.model_extra or {}).get("prompt_tokens_details")
+        if not isinstance(details, dict):
+            return 0
+        cached = details.get("cached_tokens")
+        if not isinstance(cached, int) or isinstance(cached, bool):
+            return 0
+        return max(0, min(cached, self.prompt_tokens or 0))
+
 
 class ResponseMessage(_OpenModel):
     role: str = "assistant"

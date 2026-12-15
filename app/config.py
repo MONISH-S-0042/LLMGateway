@@ -16,6 +16,7 @@ class ModelEntry(BaseModel):
     upstream_model: str
     input_usd_per_million: float = Field(default=0, ge=0)
     output_usd_per_million: float = Field(default=0, ge=0)
+    cached_input_usd_per_million: float | None = Field(default=None, ge=0)
     timeout_seconds: float | None = Field(default=None, gt=0, le=600)
     fallbacks: list[str] = Field(default_factory=list)
 

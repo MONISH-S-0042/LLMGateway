@@ -76,7 +76,7 @@ class UsageLog(Base):
     time_to_first_chunk_ms = Column(Integer, nullable=True)
     cache_status: Mapped[str | None] = mapped_column(String(20))
     saved_micro_usd: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
-
+    cached_prompt_tokens: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     __table_args__ = (
         Index("ix_usage_logs_key_created", "key_id", "created_at"),
         Index("ix_usage_logs_team_created", "team_id", "created_at"),

@@ -4,6 +4,7 @@ from dataclasses import asdict, dataclass
 
 from fastapi import FastAPI
 
+from app import metrics
 from app.db.models import UsageLog
 from app.limits import record_consumption
 
@@ -31,6 +32,7 @@ class UsageRecord:
     time_to_first_chunk_ms: int | None = None
     cache_status: str | None = None
     saved_micro_usd: int = 0
+    cached_prompt_tokens: int = 0
 
 
 async def _write(app: FastAPI, record: UsageRecord, window_minutes: int) -> None:
@@ -56,6 +58,7 @@ async def _write(app: FastAPI, record: UsageRecord, window_minutes: int) -> None
 
 
 def record_usage(app: FastAPI, record: UsageRecord, window_minutes: int) -> None:
+    metrics.observe_request(app.state.catalog, record)
     task = asyncio.create_task(_write(app, record, window_minutes))
     app.state.background_tasks.add(task)
     task.add_done_callback(app.state.background_tasks.discard)

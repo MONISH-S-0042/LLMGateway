@@ -9,3 +9,4 @@ python-dotenv
 sqlalchemy[asyncio]
 asyncpg 
 redis[hiredis]
+prometheus-client

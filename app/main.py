@@ -3,13 +3,15 @@ import logging
 from contextlib import asynccontextmanager
 
 import httpx
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from redis.exceptions import RedisError
 from sqlalchemy import text
 
+from app import metrics
 from app.admin import reports as admin_reports
 from app.admin import routes as admin_routes
+from app.admin.auth import require_admin
 from app.breaker import CircuitBreaker
 from app.coalesce import Inflight
 from app.config import get_settings, load_aliases, load_models
@@ -111,3 +113,10 @@ async def ready(request: Request) -> JSONResponse:
         {"status": "ready" if is_ready else "not_ready", **checks},
         status_code=200 if is_ready else 503,
     )
+
+
+@app.get("/metrics", dependencies=[Depends(require_admin)], include_in_schema=False)
+async def prometheus_metrics(request: Request) -> Response:
+    await metrics.refresh_gauges(request.app)
+    body, content_type = metrics.render()
+    return Response(body, media_type=content_type)
