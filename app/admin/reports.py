@@ -16,6 +16,7 @@ router = APIRouter(prefix="/admin", dependencies=[Depends(require_admin)], tags=
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 GroupBy = Literal["model", "key", "team", "day"]
 MICRO = 1_000_000
+CACHE_HIT_STATUSES = ("hit", "coalesced")
 
 COST_SUM = func.coalesce(func.sum(UsageLog.cost_micro_usd), 0)
 
@@ -29,6 +30,12 @@ class UsageStats(BaseModel):
     cost_micro_usd: int
     cost_usd: float
     avg_latency_ms: int | None
+    cache_hits: int
+    cache_misses: int
+    idempotent_replays: int
+    saved_micro_usd: int
+    saved_usd: float
+    cached_prompt_tokens: int
 
 
 class UsageGroup(UsageStats):
@@ -43,20 +50,30 @@ class UsageReport(BaseModel):
     groups: list[UsageGroup]
 
 
+def _count_where(condition):
+    return func.coalesce(func.sum(case((condition, 1), else_=0)), 0)
+
+
 def _aggregates():
     return [
         func.count().label("requests"),
-        func.coalesce(func.sum(case((UsageLog.status == "error", 1), else_=0)), 0).label("errors"),
+        _count_where(UsageLog.status == "error").label("errors"),
         func.coalesce(func.sum(UsageLog.prompt_tokens), 0).label("prompt_tokens"),
         func.coalesce(func.sum(UsageLog.completion_tokens), 0).label("completion_tokens"),
         func.coalesce(func.sum(UsageLog.total_tokens), 0).label("total_tokens"),
         COST_SUM.label("cost_micro_usd"),
         func.avg(UsageLog.latency_ms).label("avg_latency_ms"),
+        _count_where(UsageLog.cache_status.in_(CACHE_HIT_STATUSES)).label("cache_hits"),
+        _count_where(UsageLog.cache_status == "miss").label("cache_misses"),
+        _count_where(UsageLog.cache_status == "idempotent-replay").label("idempotent_replays"),
+        func.coalesce(func.sum(UsageLog.saved_micro_usd), 0).label("saved_micro_usd"),
+        func.coalesce(func.sum(UsageLog.cached_prompt_tokens), 0).label("cached_prompt_tokens"),
     ]
 
 
 def _stats_fields(row) -> dict:
     cost = int(row.cost_micro_usd)
+    saved = int(row.saved_micro_usd)
     return {
         "requests": row.requests,
         "errors": int(row.errors),
@@ -66,6 +83,12 @@ def _stats_fields(row) -> dict:
         "cost_micro_usd": cost,
         "cost_usd": cost / MICRO,
         "avg_latency_ms": None if row.avg_latency_ms is None else round(float(row.avg_latency_ms)),
+        "cache_hits": int(row.cache_hits),
+        "cache_misses": int(row.cache_misses),
+        "idempotent_replays": int(row.idempotent_replays),
+        "saved_micro_usd": saved,
+        "saved_usd": saved / MICRO,
+        "cached_prompt_tokens": int(row.cached_prompt_tokens),
     }
 
 
