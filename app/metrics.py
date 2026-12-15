@@ -46,6 +46,8 @@ CIRCUIT_OPENED = Counter(
 CIRCUIT_STATE = Gauge("gateway_circuit_state", "0 = closed, 1 = open, 2 = probing", ["model"])
 INFLIGHT = Gauge("gateway_inflight_slots", "Cacheable requests running right now")
 BACKGROUND = Gauge("gateway_background_tasks", "Usage and cache writes still pending")
+USAGE_QUEUE = Gauge("gateway_usage_queue_size", "Usage records waiting to be written")
+USAGE_LOST = Counter("gateway_usage_records_lost_total", "Usage records that could not be written")
 
 
 def observe_request(catalog: dict, record) -> None:
@@ -84,6 +86,7 @@ async def refresh_gauges(app: FastAPI) -> None:
     # gauges that are read when Prometheus asks, not updated as things happen
     INFLIGHT.set(len(app.state.inflight))
     BACKGROUND.set(len(app.state.background_tasks))
+    USAGE_QUEUE.set(app.state.usage_writer.pending)
     for model_id in app.state.catalog:
         state = await app.state.breaker.state(model_id)
         if state is not None:  # None means Redis could not be read: keep the old value

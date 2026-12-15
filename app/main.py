@@ -23,6 +23,7 @@ from app.providers.gemini import GeminiProvider
 from app.providers.groq import GroqProvider
 from app.redis_client import make_redis
 from app.routes import chat, models
+from app.usage import UsageWriter
 
 logger = logging.getLogger("gateway")
 
@@ -50,7 +51,9 @@ async def lifespan(app: FastAPI):
         window_seconds=settings.breaker_window_seconds,
         cooldown_seconds=settings.breaker_cooldown_seconds,
     )
-    app.state.inflight = Inflight(get_settings().coalesce_wait_seconds)
+    app.state.inflight = Inflight(settings.coalesce_wait_seconds)
+    writer = UsageWriter(app)
+    app.state.usage_writer = writer
     try:
         await redis_client.ping()
     except (RedisError, OSError):
@@ -70,10 +73,11 @@ async def lifespan(app: FastAPI):
                 providers["gemini"] = GeminiProvider(
                     client, settings.gemini_api_key, settings.gemini_base_url
                 )
-            app.state.catalog = catalog
             app.state.providers = providers
+            writer.start()
             yield
     finally:
+        await writer.stop()  # writes whatever is still queued
         if app.state.background_tasks:
             await asyncio.gather(*app.state.background_tasks, return_exceptions=True)
         await redis_client.aclose()
