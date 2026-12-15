@@ -68,8 +68,12 @@ class CircuitBreaker:
                 pipe.delete(self._key(model_id, "probe"))
                 failures = (await pipe.execute())[0]
             if failures >= self.threshold:
-                await self.redis.set(self._key(model_id, "open"), 1, ex=self.cooldown)
-                metrics.CIRCUIT_OPENED.labels(model_id).inc()
+                # SET ... GET hands back the old value: None means the circuit was closed until now
+                previous = await self.redis.set(
+                    self._key(model_id, "open"), 1, ex=self.cooldown, get=True
+                )
+                if previous is None:
+                    metrics.CIRCUIT_OPENED.labels(model_id).inc()
                 if failures == self.threshold:
                     logger.warning(
                         "Circuit opened for %s after %d failures; skipping it for %ds",
