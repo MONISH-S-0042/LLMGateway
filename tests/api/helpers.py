@@ -129,6 +129,13 @@ class Gateway:
             found = result.mappings().first()
             return dict(found) if found else None
 
+    async def post_chat(self, key: str, body: dict, headers: dict | None = None) -> httpx.Response:
+        return await self.client.post(
+            "/v1/chat/completions",
+            json=body,
+            headers={"Authorization": f"Bearer {key}", **(headers or {})},
+        )
+
 
 def sse_events(text: str) -> tuple[list[dict], bool]:
     # parse a streamed body into its JSON events and whether the final [DONE] arrived

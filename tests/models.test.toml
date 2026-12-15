@@ -4,6 +4,7 @@ provider = "groq"
 upstream_model = "fast-up"
 input_usd_per_million = 1.0
 output_usd_per_million = 2.0
+cached_input_usd_per_million = 0.4
 fallbacks = ["groq/smart", "gemini/lite"]
 
 [[models]]
