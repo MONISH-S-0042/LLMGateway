@@ -1,0 +1,43 @@
+# Used on top of the main compose file; see README.md in this folder.
+services:
+  bench-provider:
+    build: .
+    command:
+      - uvicorn
+      - bench_provider:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "9000"
+      - --no-access-log
+      - --app-dir
+      - /bench
+    volumes:
+      - ./benchmarks:/bench:ro
+    ports:
+      - "127.0.0.1:9000:9000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/health', timeout=3)"
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    profiles: ["app"]
+
+  gateway:
+    depends_on:
+      bench-provider:
+        condition: service_healthy
+    environment:
+      POSTGRES_DB: gateway_bench
+      REDIS_URL: redis://redis:6379/14
+      GROQ_BASE_URL: http://bench-provider:9000/v1
+      GEMINI_BASE_URL: http://bench-provider:9000/v1
+      GROQ_API_KEY: bench-groq-key
+      GEMINI_API_KEY: bench-gemini-key
+      MODELS_FILE: /bench/models.bench.toml
+    volumes:
+      - ./benchmarks:/bench:ro

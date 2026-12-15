@@ -1,0 +1,422 @@
+{
+  "scenarios": {
+    "direct": {
+      "users": 10,
+      "seconds": 40,
+      "warmup_s": 8,
+      "stats": {
+        "direct": {
+          "requests": 2937,
+          "failures": 0,
+          "per_second": 93.1,
+          "mean_ms": 106.9,
+          "p50_ms": 104.4,
+          "p95_ms": 115.0,
+          "p99_ms": 136.1,
+          "max_ms": 408.0
+        }
+      },
+      "provider_calls": 3682,
+      "sent": 3682
+    },
+    "overhead": {
+      "users": 10,
+      "seconds": 40,
+      "warmup_s": 8,
+      "stats": {
+        "gateway": {
+          "requests": 2300,
+          "failures": 0,
+          "per_second": 73.8,
+          "mean_ms": 135.7,
+          "p50_ms": 127.9,
+          "p95_ms": 192.7,
+          "p99_ms": 246.6,
+          "max_ms": 395.0
+        }
+      },
+      "provider_calls": 2858,
+      "sent": 2858,
+      "usage": {
+        "requests": 2858,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "cost_micro_usd": 22864,
+        "saved_micro_usd": 0
+      }
+    },
+    "limits": {
+      "users": 10,
+      "seconds": 40,
+      "warmup_s": 8,
+      "stats": {
+        "gateway limits on": {
+          "requests": 2079,
+          "failures": 0,
+          "per_second": 66.9,
+          "mean_ms": 149.8,
+          "p50_ms": 143.0,
+          "p95_ms": 209.9,
+          "p99_ms": 263.2,
+          "max_ms": 358.1
+        }
+      },
+      "provider_calls": 2526,
+      "sent": 2526,
+      "usage": {
+        "requests": 2526,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "cost_micro_usd": 20208,
+        "saved_micro_usd": 0
+      }
+    },
+    "saturation": {
+      "users": 100,
+      "seconds": 40,
+      "warmup_s": 8,
+      "stats": {
+        "gateway": {
+          "requests": 3659,
+          "failures": 0,
+          "per_second": 115.8,
+          "mean_ms": 877.9,
+          "p50_ms": 563.3,
+          "p95_ms": 2633.9,
+          "p99_ms": 4127.8,
+          "max_ms": 9319.7
+        }
+      },
+      "provider_calls": 4620,
+      "sent": 4522,
+      "usage": {
+        "requests": 4620,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "cost_micro_usd": 36960,
+        "saved_micro_usd": 0
+      }
+    },
+    "direct_stream": {
+      "users": 10,
+      "seconds": 40,
+      "warmup_s": 8,
+      "stats": {
+        "direct stream": {
+          "requests": 997,
+          "failures": 0,
+          "per_second": 31.6,
+          "mean_ms": 316.4,
+          "p50_ms": 316.2,
+          "p95_ms": 322.6,
+          "p99_ms": 325.9,
+          "max_ms": 332.2
+        },
+        "direct stream first chunk": {
+          "requests": 997,
+          "failures": 0,
+          "per_second": 31.6,
+          "mean_ms": 104.4,
+          "p50_ms": 104.2,
+          "p95_ms": 106.5,
+          "p99_ms": 108.8,
+          "max_ms": 110.9
+        }
+      },
+      "provider_calls": 1250,
+      "sent": 1242
+    },
+    "streaming": {
+      "users": 10,
+      "seconds": 40,
+      "warmup_s": 8,
+      "stats": {
+        "gateway stream": {
+          "requests": 823,
+          "failures": 0,
+          "per_second": 26.1,
+          "mean_ms": 383.4,
+          "p50_ms": 381.5,
+          "p95_ms": 424.9,
+          "p99_ms": 464.6,
+          "max_ms": 487.1
+        },
+        "gateway stream first chunk": {
+          "requests": 823,
+          "failures": 0,
+          "per_second": 26.1,
+          "mean_ms": 164.6,
+          "p50_ms": 162.0,
+          "p95_ms": 199.0,
+          "p99_ms": 248.1,
+          "max_ms": 305.5
+        }
+      },
+      "provider_calls": 1044,
+      "sent": 1034,
+      "usage": {
+        "requests": 1044,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "cost_micro_usd": 8272,
+        "saved_micro_usd": 0
+      }
+    },
+    "cache": {
+      "users": 10,
+      "seconds": 40,
+      "warmup_s": 0,
+      "stats": {
+        "cache coalesced": {
+          "requests": 15,
+          "failures": 0,
+          "per_second": 0.4,
+          "mean_ms": 126.8,
+          "p50_ms": 125.4,
+          "p95_ms": 271.2,
+          "p99_ms": 271.2,
+          "max_ms": 271.2
+        },
+        "cache hit": {
+          "requests": 15477,
+          "failures": 0,
+          "per_second": 395.8,
+          "mean_ms": 24.4,
+          "p50_ms": 23.4,
+          "p95_ms": 36.2,
+          "p99_ms": 46.9,
+          "max_ms": 95.7
+        },
+        "cache miss": {
+          "requests": 20,
+          "failures": 0,
+          "per_second": 0.5,
+          "mean_ms": 208.9,
+          "p50_ms": 205.1,
+          "p95_ms": 271.9,
+          "p99_ms": 271.9,
+          "max_ms": 271.9
+        }
+      },
+      "provider_calls": 20,
+      "sent": 15512,
+      "usage": {
+        "requests": 15516,
+        "cache_hits": 15496,
+        "cache_misses": 20,
+        "cost_micro_usd": 160,
+        "saved_micro_usd": 123968
+      }
+    },
+    "failures": {
+      "users": 20,
+      "seconds": 120,
+      "warmup_s": 0,
+      "stats": {
+        "with fallbacks": {
+          "requests": 3657,
+          "failures": 0,
+          "per_second": 30.6,
+          "mean_ms": 125.6,
+          "p50_ms": 115.3,
+          "p95_ms": 148.1,
+          "p99_ms": 356.5,
+          "max_ms": 1630.6
+        },
+        "without fallbacks": {
+          "requests": 4669,
+          "failures": 2944,
+          "per_second": 39.1,
+          "mean_ms": 128.0,
+          "p50_ms": 116.0,
+          "p95_ms": 161.3,
+          "p99_ms": 379.1,
+          "max_ms": 807.8
+        }
+      },
+      "provider_calls": 5452,
+      "sent": 8326,
+      "outage_s": [
+        30.0,
+        90.0
+      ],
+      "timeline": [
+        {
+          "from_s": 0,
+          "to_s": 10,
+          "with fallbacks": {
+            "requests": 285,
+            "success_pct": 100.0,
+            "p50_ms": 115
+          },
+          "without fallbacks": {
+            "requests": 286,
+            "success_pct": 100.0,
+            "p50_ms": 116
+          }
+        },
+        {
+          "from_s": 10,
+          "to_s": 20,
+          "with fallbacks": {
+            "requests": 311,
+            "success_pct": 100.0,
+            "p50_ms": 117
+          },
+          "without fallbacks": {
+            "requests": 311,
+            "success_pct": 100.0,
+            "p50_ms": 116
+          }
+        },
+        {
+          "from_s": 20,
+          "to_s": 30,
+          "with fallbacks": {
+            "requests": 313,
+            "success_pct": 100.0,
+            "p50_ms": 114
+          },
+          "without fallbacks": {
+            "requests": 314,
+            "success_pct": 100.0,
+            "p50_ms": 114
+          }
+        },
+        {
+          "from_s": 30,
+          "to_s": 40,
+          "with fallbacks": {
+            "requests": 282,
+            "success_pct": 100.0,
+            "p50_ms": 114
+          },
+          "without fallbacks": {
+            "requests": 419,
+            "success_pct": 0.0,
+            "p50_ms": null
+          }
+        },
+        {
+          "from_s": 40,
+          "to_s": 50,
+          "with fallbacks": {
+            "requests": 316,
+            "success_pct": 100.0,
+            "p50_ms": 113
+          },
+          "without fallbacks": {
+            "requests": 482,
+            "success_pct": 0.0,
+            "p50_ms": null
+          }
+        },
+        {
+          "from_s": 50,
+          "to_s": 60,
+          "with fallbacks": {
+            "requests": 315,
+            "success_pct": 100.0,
+            "p50_ms": 115
+          },
+          "without fallbacks": {
+            "requests": 482,
+            "success_pct": 0.0,
+            "p50_ms": null
+          }
+        },
+        {
+          "from_s": 60,
+          "to_s": 70,
+          "with fallbacks": {
+            "requests": 308,
+            "success_pct": 100.0,
+            "p50_ms": 116
+          },
+          "without fallbacks": {
+            "requests": 471,
+            "success_pct": 0.0,
+            "p50_ms": null
+          }
+        },
+        {
+          "from_s": 70,
+          "to_s": 80,
+          "with fallbacks": {
+            "requests": 311,
+            "success_pct": 100.0,
+            "p50_ms": 118
+          },
+          "without fallbacks": {
+            "requests": 477,
+            "success_pct": 0.0,
+            "p50_ms": null
+          }
+        },
+        {
+          "from_s": 80,
+          "to_s": 90,
+          "with fallbacks": {
+            "requests": 315,
+            "success_pct": 100.0,
+            "p50_ms": 114
+          },
+          "without fallbacks": {
+            "requests": 481,
+            "success_pct": 0.0,
+            "p50_ms": null
+          }
+        },
+        {
+          "from_s": 90,
+          "to_s": 100,
+          "with fallbacks": {
+            "requests": 300,
+            "success_pct": 100.0,
+            "p50_ms": 115
+          },
+          "without fallbacks": {
+            "requests": 344,
+            "success_pct": 61.6,
+            "p50_ms": 115
+          }
+        },
+        {
+          "from_s": 100,
+          "to_s": 110,
+          "with fallbacks": {
+            "requests": 311,
+            "success_pct": 100.0,
+            "p50_ms": 116
+          },
+          "without fallbacks": {
+            "requests": 311,
+            "success_pct": 100.0,
+            "p50_ms": 117
+          }
+        },
+        {
+          "from_s": 110,
+          "to_s": 120,
+          "with fallbacks": {
+            "requests": 290,
+            "success_pct": 100.0,
+            "p50_ms": 119
+          },
+          "without fallbacks": {
+            "requests": 291,
+            "success_pct": 100.0,
+            "p50_ms": 117
+          }
+        }
+      ],
+      "gateway_counters": {
+        "fallbacks": 1936.0,
+        "circuit_opened": 2.0,
+        "provider_failures": 23.0
+      }
+    }
+  },
+  "generated": "2026-12-15T10:02:54+00:00",
+  "environment": "Linux 6.18.58.1-microsoft-standard-WSL2, 16 CPUs, Python 3.14.4, one gateway worker in Docker, Locust and the gateway on the same machine; run 2026-12-15T10:02:54+00:00"
+}

@@ -101,9 +101,9 @@ class Gateway:
         return fake_server.stats
 
     # ----- the databases -----
-
     async def drain(self) -> None:
-        # usage records are written by background tasks: wait until they are all done
+        # usage records go through the writer's queue, cache writes are background tasks
+        await self.app.state.usage_writer.drain()
         pending = list(self.app.state.background_tasks)
         if pending:
             await asyncio.gather(*pending, return_exceptions=True)

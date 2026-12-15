@@ -120,6 +120,7 @@ async def test_work_in_progress_gauges_return_to_zero(gw):
     assert value("gateway_inflight_slots") == 0
     assert value("gateway_background_tasks") == 0
 
+
 async def test_late_failures_do_not_count_as_new_openings(gw):
     opened = Delta("gateway_circuit_opened_total", model="gemini/lite")
     breaker = gw.app.state.breaker

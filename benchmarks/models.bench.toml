@@ -1,0 +1,26 @@
+# The model catalog used while benchmarking. The upstream names are what the benchmark
+# provider receives, so failures can be aimed at one model ("primary-up").
+
+[[models]]
+id = "bench/primary"
+provider = "groq"
+upstream_model = "primary-up"
+input_usd_per_million = 0.17
+cached_input_usd_per_million = 0.085
+output_usd_per_million = 0.36
+fallbacks = ["bench/secondary", "bench/other"]
+
+[[models]]
+id = "bench/secondary"
+provider = "groq"
+upstream_model = "secondary-up"
+input_usd_per_million = 0.33
+output_usd_per_million = 0.71
+fallbacks = ["bench/other"]
+
+[[models]]
+id = "bench/other"
+provider = "gemini"
+upstream_model = "other-up"
+input_usd_per_million = 0.10
+output_usd_per_million = 0.40
