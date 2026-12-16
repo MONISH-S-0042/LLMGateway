@@ -1302,12 +1302,221 @@ async function viewCache(root) {
   );
 }
 
+/* ---------- API docs ----------
+   The data is in docs.js. Nothing here needs the admin key or the network, so the tab also works
+   before the key is entered. Text is drawn with textContent only, like everything else. */
+
+const AUTH_NAME = { gateway: "Gateway key", admin: "Admin key", none: "No key" };
+
+// text with `code` between backticks becomes text and <code> nodes
+function rich(text) {
+  return String(text)
+    .split("`")
+    .map((part, index) => (index % 2 ? h("code", {}, part) : part));
+}
+
+// the columns listed in codeCols are drawn as code (a lone dash stays plain text)
+function docTable(headers, rows, codeCols) {
+  const asCode = codeCols || [];
+  return h(
+    "div",
+    { class: "table-wrap doc-table" },
+    h(
+      "table",
+      {},
+      h("thead", {}, h("tr", {}, headers.map((title) => h("th", {}, title)))),
+      h(
+        "tbody",
+        {},
+        rows.map((row) =>
+          h("tr", {}, row.map((cell, index) => h("td", {}, asCode.includes(index) && cell !== "—" && cell !== "" ? h("code", {}, cell) : rich(cell)))),
+        ),
+      ),
+    ),
+  );
+}
+
+function codeBlock(text, label) {
+  const body = text.replaceAll("{{origin}}", location.origin);
+  return h(
+    "div",
+    { class: "codeblock" },
+    h("div", { class: "codebar" }, h("span", {}, label), h("button", { type: "button", class: "ghost small", onclick: () => copy(body) }, "Copy")),
+    h("pre", {}, body),
+  );
+}
+
+function docSection(title, ...content) {
+  return h("div", { class: "doc-sec" }, h("h4", {}, title), content);
+}
+
+function endpointCard(ep) {
+  const parts = [];
+  if (ep.headers) parts.push(docSection("Headers", docTable(["Name", "Required", "Description"], ep.headers, [0])));
+  if (ep.params) parts.push(docSection("Path parameters", docTable(["Name", "Type", "Required", "Description"], ep.params, [0, 1])));
+  if (ep.query) parts.push(docSection("Query parameters", docTable(["Name", "Type", "Required", "Description"], ep.query, [0, 1])));
+  if (ep.body) parts.push(docSection("Body (JSON)", docTable(["Field", "Type", "Required", "Description"], ep.body, [0, 1])));
+  for (const reply of ep.responses || []) {
+    parts.push(docSection("Response " + reply.status, h("p", {}, rich(reply.text)), reply.example ? codeBlock(reply.example, "JSON") : null));
+  }
+  if (ep.errors) parts.push(docSection("Errors", docTable(["Status", "Code", "When"], ep.errors, [1])));
+  if (ep.example) parts.push(docSection("Example", codeBlock(ep.example, "curl")));
+  return h(
+    "article",
+    { class: "endpoint", id: "doc-" + ep.id, "data-doc": ep.id },
+    h("header", { class: "ep-head" }, h("span", { class: "method m-" + ep.method.toLowerCase() }, ep.method), h("code", { class: "ep-path" }, ep.path), chip(AUTH_NAME[ep.auth])),
+    h("h3", {}, ep.title),
+    h("p", { class: "ep-summary" }, rich(ep.summary)),
+    ep.notes ? h("ul", { class: "ep-notes" }, ep.notes.map((note) => h("li", {}, rich(note)))) : null,
+    parts,
+  );
+}
+
+function scrollToDoc() {
+  const id = location.hash.split("/")[1];
+  const target = id && document.getElementById("doc-" + id);
+  if (target) target.scrollIntoView({ block: "start" });
+  else window.scrollTo(0, 0);
+}
+
+// shows only the parts of the page that contain the typed words
+function filterDocs(root, links, text) {
+  const query = text.trim().toLowerCase();
+  let visible = 0;
+  for (const part of root.querySelectorAll("[data-doc]")) {
+    if (!part.dataset.search) part.dataset.search = part.textContent.toLowerCase();
+    const match = !query || part.dataset.search.includes(query);
+    part.hidden = !match;
+    if (links.has(part.dataset.doc)) links.get(part.dataset.doc).hidden = !match;
+    if (match) visible += 1;
+  }
+  for (const group of root.querySelectorAll("[data-group]")) {
+    const any = !query || group.querySelector("[data-doc]:not([hidden])");
+    group.hidden = !any;
+    if (links.has("group:" + group.dataset.group)) links.get("group:" + group.dataset.group).hidden = !any;
+  }
+  root.querySelector(".doc-none").hidden = visible > 0;
+}
+
+function viewDocs(root) {
+  const links = new Map(); // what the contents list shows for each part, so a search can hide it
+  const toc = h("nav", { class: "doc-toc", "aria-label": "Documentation contents" });
+  const body = h("div", { class: "doc-body" });
+
+  function tocLink(id, label, extra, title) {
+    const link = h("a", { href: "#docs/" + id, title: title || null }, extra, label);
+    links.set(id, link);
+    toc.append(link);
+  }
+
+  const search = h("input", { type: "text", placeholder: "Search the docs", "aria-label": "Search the docs", autocomplete: "off", spellcheck: "false" });
+  search.addEventListener("input", () => filterDocs(root, links, search.value));
+  toc.append(search);
+
+  body.append(h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "API documentation"), h("p", { class: "muted" }, "Every route, parameter, header and error of this gateway"))));
+
+  // quick start
+  tocLink("start", "Quick start");
+  body.append(
+    h(
+      "section",
+      { class: "card doc-block", id: "doc-start", "data-doc": "start" },
+      h("h2", {}, "Quick start"),
+      DOCS.intro.map((paragraph) => h("p", { class: "doc-intro" }, rich(paragraph))),
+      h("h4", {}, "With curl"),
+      codeBlock(DOCS.start, "shell"),
+      h("h4", {}, "With the OpenAI Python SDK"),
+      codeBlock(DOCS.python, "python"),
+    ),
+  );
+
+  // the routes, by group
+  for (const group of DOCS.groups) {
+    const heading = h("h4", {}, group.title);
+    links.set("group:" + group.id, heading);
+    toc.append(heading);
+    const wrapper = h("section", { class: "doc-group", id: "doc-" + group.id, "data-group": group.id }, h("h2", {}, group.title), h("p", { class: "muted" }, group.blurb));
+    for (const ep of group.endpoints) {
+      tocLink(ep.id, h("span", { class: "tp" }, ep.path), h("span", { class: "method m-" + ep.method.toLowerCase() }, ep.method), ep.method + " " + ep.path);
+      wrapper.append(endpointCard(ep));
+    }
+    body.append(wrapper);
+  }
+
+  // reference tables
+  toc.append(h("h4", {}, "Reference"));
+  tocLink("headers", "Response headers");
+  body.append(
+    h("section", { class: "card doc-block", id: "doc-headers", "data-doc": "headers" }, h("h2", {}, "Response headers"), docTable(["Header", "When", "Meaning"], DOCS.headers, [0])),
+  );
+
+  tocLink("errors", "Errors");
+  body.append(
+    h(
+      "section",
+      { class: "card doc-block", id: "doc-errors", "data-doc": "errors" },
+      h("h2", {}, "Errors"),
+      codeBlock(DOCS.errorShape, "JSON"),
+      h("ul", { class: "ep-notes" }, DOCS.errorNotes.map((note) => h("li", {}, rich(note)))),
+      docTable(["Status", "Type", "Code", "When"], DOCS.errors, [1, 2]),
+    ),
+  );
+
+  tocLink("config", "Environment variables");
+  body.append(
+    h(
+      "section",
+      { class: "card doc-block", id: "doc-config", "data-doc": "config" },
+      h("h2", {}, "Environment variables"),
+      h("p", { class: "muted" }, "Set in the environment or a .env file. Read once at startup: restart after changing them."),
+      h("h4", {}, "Required"),
+      docTable(["Variable", "Default", "Description"], DOCS.env.required, [0]),
+      h("h4", {}, "Optional"),
+      docTable(["Variable", "Default", "Description"], DOCS.env.optional, [0, 1]),
+    ),
+  );
+
+  tocLink("models", "models.toml");
+  const models = DOCS.models;
+  body.append(
+    h(
+      "section",
+      { class: "card doc-block", id: "doc-models", "data-doc": "models" },
+      h("h2", {}, "models.toml"),
+      h("p", { class: "muted" }, rich(models.intro)),
+      h("h4", {}, "[[models]]"),
+      docTable(["Field", "Type", "Required", "Description"], models.model, [0, 1]),
+      h("h4", {}, "[[aliases]]"),
+      docTable(["Field", "Type", "Required", "Description"], models.alias, [0, 1]),
+      h("h4", {}, "[[aliases.rules]]"),
+      docTable(["Field", "Type", "Required", "Description"], models.rule, [0, 1]),
+      h("p", { class: "doc-intro" }, rich(models.ruleNote)),
+      h("h4", {}, "How cost is worked out"),
+      codeBlock(models.cost, "text"),
+    ),
+  );
+
+  body.append(h("div", { class: "empty doc-none", hidden: true }, "Nothing matches that search."));
+  body.append(
+    h(
+      "p",
+      { class: "muted doc-foot" },
+      "Longer guides (how limits, caching, retries and the circuit breaker work, operations, and the metrics list) are in the ",
+      h("a", { href: DOCS.github, target: "_blank", rel: "noopener noreferrer" }, "docs folder on GitHub"),
+      ".",
+    ),
+  );
+
+  root.append(h("div", { class: "docs" }, toc, body));
+}
+
 /* ---------- routing ---------- */
 
-const VIEWS = { dashboard: viewDashboard, keys: viewKeys, usage: viewUsage, models: viewModels, cache: viewCache };
+const VIEWS = { dashboard: viewDashboard, keys: viewKeys, usage: viewUsage, models: viewModels, cache: viewCache, docs: viewDocs };
 
+// "#docs/update-key" is the docs page, scrolled to the "update-key" part
 function currentView() {
-  const name = location.hash.slice(1);
+  const name = location.hash.slice(1).split("/")[0];
   return VIEWS[name] ? name : "dashboard";
 }
 
@@ -1318,7 +1527,11 @@ async function render() {
   }
   hideTip();
   const main = $("#main");
-  if (!state.key) {
+  if (name === "docs" && main.querySelector(".docs")) {
+    scrollToDoc(); // already showing: just jump to the part named in the address
+    return;
+  }
+  if (!state.key && name !== "docs") {
     main.classList.remove("loading");
     main.replaceChildren(
       h("div", { class: "view" }, h("div", { class: "card" }, h("h2", {}, "Enter the admin key"), h("p", {}, "Paste the gateway's ADMIN_API_KEY into the box at the bottom left and press Unlock. It is kept in this tab only and disappears when you close it."))),
@@ -1337,6 +1550,7 @@ async function render() {
   if (token === renderToken) {
     main.replaceChildren(section);
     main.classList.remove("loading");
+    if (name === "docs") scrollToDoc();
   }
 }
 
