@@ -1,10 +1,12 @@
 import asyncio
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import httpx
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from redis.exceptions import RedisError
 from sqlalchemy import text
 
@@ -24,8 +26,7 @@ from app.providers.groq import GroqProvider
 from app.redis_client import make_redis
 from app.routes import chat, models
 from app.usage import UsageWriter
-from pathlib import Path
-from fastapi.staticfiles import StaticFiles
+
 logger = logging.getLogger("gateway")
 
 
@@ -125,5 +126,6 @@ async def prometheus_metrics(request: Request) -> Response:
     await metrics.refresh_gauges(request.app)
     body, content_type = metrics.render()
     return Response(body, media_type=content_type)
+
 
 app.mount("/ui", StaticFiles(directory=Path(__file__).parent / "ui", html=True), name="ui")
