@@ -1,6 +1,6 @@
+import dataclasses
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
-
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -222,3 +222,21 @@ async def revoke_key(key_id: int, request: Request, session: SessionDep) -> KeyO
 @router.delete("/cache")
 async def purge_cache_entries(request: Request, team_id: int | None = None) -> dict:
     return {"deleted": await purge_cache(request.app.state.redis, team_id)}
+
+def _plain(obj):
+    # works whether the entries are pydantic models or dataclasses
+    if hasattr(obj, "model_dump"):
+        return obj.model_dump(mode="json")
+    if dataclasses.is_dataclass(obj):
+        return dataclasses.asdict(obj)
+    return obj
+
+
+@router.get("/models")
+async def admin_models(request: Request):
+    state = request.app.state
+    return {
+        "providers": sorted(state.providers),
+        "models": [_plain(entry) for entry in state.catalog.values()],
+        "aliases": [_plain(alias) for alias in state.aliases.values()],
+    }
